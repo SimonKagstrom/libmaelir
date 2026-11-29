@@ -93,6 +93,13 @@ JobPoolThread::AttachPooledThread(std::unique_ptr<PooledThreadBase> thread)
 
     m_free_thread_ids[index] = false;
 
+    // The lowest free id is used, so it's at most one past the end
+    debug_assert(index <= m_threads.size());
+    if (index == m_threads.size())
+    {
+        m_threads.emplace_back();
+    }
+
     // The id before the job pool thread, since a set job pool thread means that it can be woken
     thread->m_thread_id = static_cast<uint8_t>(index);
     thread->m_job_pool_thread = this;

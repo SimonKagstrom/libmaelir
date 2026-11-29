@@ -447,6 +447,7 @@ TEST_CASE_FIXTURE(Fixture, "a pooled thread can be notified before being attache
     {
         static_cast<IEventNotifier*>(p0)->Notify();
         p0->Awake();
+        REQUIRE_FALSE(static_cast<IEventNotifier*>(p0)->NotifyFromIsr());
 
         AND_WHEN("it's attached and the pool started")
         {
@@ -493,6 +494,50 @@ TEST_CASE_FIXTURE(Fixture, "the last pooled thread slot can be used")
         THEN("it's run")
         {
             r_activation = nullptr;
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the slot of a removed pooled thread is reused")
+{
+    std::vector<PooledThread*> threads;
+    std::vector<std::unique_ptr<trompeloeil::expectation>> expectations;
+
+    for (auto i = 0; i < 32; i++)
+    {
+        auto [thread_up, thread] = CreatePooledThread();
+
+        expectations.push_back(NAMED_ALLOW_CALL(*thread, OnActivation()).RETURN(std::nullopt));
+        threads.push_back(thread);
+        job_thread->AttachPooledThread(std::move(thread_up));
+    }
+
+    job_thread->Start("job_pool");
+    DoRunLoop();
+
+    WHEN("a thread in the middle is removed")
+    {
+        // Stop() doesn't wake the pool, so wake it via another thread to clean up
+        threads[10]->DoStop();
+        threads[0]->Awake();
+        DoRunLoop();
+
+        AND_WHEN("a new thread is attached")
+        {
+            auto [p_up, p] = CreatePooledThread();
+            job_thread->AttachPooledThread(std::move(p_up));
+
+            THEN("it's run, and can be woken")
+            {
+                auto r_first = NAMED_REQUIRE_CALL(*p, OnActivation()).RETURN(std::nullopt);
+                threads[0]->Awake();
+                DoRunLoop();
+                r_first = nullptr;
+
+                auto r_woken = NAMED_REQUIRE_CALL(*p, OnActivation()).RETURN(std::nullopt);
+                p->Awake();
+                DoRunLoop();
+            }
         }
     }
 }

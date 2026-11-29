@@ -37,7 +37,8 @@ private:
     void DetachThreadFromLists(PooledThreadBase* thread);
 
     etl::bitset<kMaxThreads, uint32_t> m_free_thread_ids;
-    std::array<ThreadData, kMaxThreads> m_threads;
+    // Indexed by thread id. Grows on attach, with free ids reused lowest first
+    std::vector<ThreadData> m_threads;
     std::vector<PooledThreadBase*> m_ready_threads;
 
     std::vector<PooledThreadBase*> m_removed_threads;
