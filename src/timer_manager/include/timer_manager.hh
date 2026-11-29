@@ -3,11 +3,11 @@
 #include "event_notifier.hh"
 #include "time.hh"
 
-#include <array>
 #include <etl/bitset.h>
 #include <etl/vector.h>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace os
 {
@@ -74,7 +74,9 @@ private:
     milliseconds ActivatePendingTimers(milliseconds next_wakeup);
     void RemoveDeletedTimers();
 
-    std::array<Entry, kMaxTimers> m_timers {};
+    // Grows on demand. Free entries are reused lowest index first, so it stays at the maximum
+    // number of timers used at the same time
+    std::vector<Entry> m_timers;
     etl::vector<uint8_t, kMaxTimers> m_active_timers;
 
     IEventNotifier& m_notifier;

@@ -94,6 +94,14 @@ TimerManager::StartTimer(milliseconds timeout,
     auto index = static_cast<uint8_t>(m_free_timers.find_first(true));
     m_free_timers[index] = false;
 
+    // The lowest free index is used, so it's at most one past the end
+    debug_assert(index <= m_timers.size());
+    if (index == m_timers.size())
+    {
+        // Might reallocate, so Expire() doesn't keep references across callbacks
+        m_timers.emplace_back();
+    }
+
     if (m_in_expire)
     {
         // Starting the timer from the callback of another: Add to pending for later processing
@@ -211,18 +219,26 @@ TimerManager::Expire()
 
     for (auto timer_index : m_active_timers)
     {
-        auto& timer = m_timers[timer_index];
-
-        if (!timer.cookie)
+        if (!m_timers[timer_index].cookie)
         {
             // Deleted or expired timer, ignore until deleted
             continue;
         }
 
-        timer.timeout -= std::min(delta, timer.timeout);
-        if (timer.timeout == 0ms)
+        auto& timer_before = m_timers[timer_index];
+
+        timer_before.timeout -= std::min(delta, timer_before.timeout);
+        if (timer_before.timeout == 0ms)
         {
-            auto next = timer.on_timeout();
+            // The callback can start new timers, which might reallocate m_timers. Move the
+            // function out so that it isn't moved while running, and lookup the entry again
+            auto on_timeout = std::move(timer_before.on_timeout);
+            auto next = on_timeout();
+
+            auto& timer = m_timers[timer_index];
+
+            // Not freed until RemoveDeletedTimers(), even if released by the callback
+            timer.on_timeout = std::move(on_timeout);
 
             // Wake up the task if something expires
             m_notifier.Notify();
@@ -240,6 +256,7 @@ TimerManager::Expire()
         }
 
         // Update the wakeup time if this is a valid (non-expired, non-deleted) timer
+        const auto& timer = m_timers[timer_index];
         if (timer.cookie && timer.timeout < next_wakeup)
         {
             next_wakeup = timer.timeout;

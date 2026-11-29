@@ -653,6 +653,147 @@ TEST_CASE_FIXTURE(Fixture, "a new timer can be started from the timer callback")
     }
 }
 
+TEST_CASE_FIXTURE(Fixture, "timers started from a callback can grow the timer storage")
+{
+    TimerManager manager(m_sem);
+
+    std::vector<TimerHandle> started;
+    auto fired = 0;
+
+    // Two references: Small enough for std::function to store the lambda inline, so the
+    // captures would be moved if the storage is reallocated while the callback runs. They are
+    // used after each StartTimer()
+    auto timer = manager.StartTimer(30ms, [&manager, &started]() {
+        while (started.size() < kMaxTimers - 1)
+        {
+            started.push_back(manager.StartTimer(10ms, []() { return std::nullopt; }));
+        }
+
+        return 50ms;
+    });
+    REQUIRE(timer);
+
+    WHEN("the callback starts timers until all are in use")
+    {
+        AdvanceTime(30ms);
+        auto expire_time = manager.Expire();
+
+        THEN("all of them are started")
+        {
+            REQUIRE(started.size() == kMaxTimers - 1);
+            for (const auto& t : started)
+            {
+                REQUIRE(t);
+            }
+            REQUIRE(expire_time == 10ms);
+        }
+
+        AND_THEN("the periodic timer keeps its period")
+        {
+            REQUIRE(timer->TimeLeft() == 50ms);
+        }
+
+        AND_THEN("no more timers can be started")
+        {
+            REQUIRE(manager.StartTimer(1s, []() { return std::nullopt; }) == nullptr);
+        }
+
+        AND_WHEN("the new timers expire")
+        {
+            AdvanceTime(10ms);
+            expire_time = manager.Expire();
+
+            THEN("all of them are expired, and the entries can be reused")
+            {
+                for (const auto& t : started)
+                {
+                    REQUIRE(t->IsExpired());
+                }
+                REQUIRE(expire_time == 40ms);
+
+                auto next = manager.StartTimer(5ms, [&fired]() {
+                    fired++;
+                    return std::nullopt;
+                });
+                REQUIRE(next);
+                REQUIRE(manager.Expire() == 5ms);
+
+                AdvanceTime(5ms);
+                manager.Expire();
+                REQUIRE(fired == 1);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a timer is released from the callback of another timer")
+{
+    TimerManager manager(m_sem);
+    MockCallback cb;
+
+    TimerHandle second;
+    auto first = manager.StartTimer(10ms, [&second]() {
+        second = nullptr;
+        return std::nullopt;
+    });
+    second = manager.StartTimer(20ms, [&cb]() {
+        cb.OnTimeout();
+        return std::nullopt;
+    });
+
+    WHEN("both expire in the same Expire()")
+    {
+        FORBID_CALL(cb, OnTimeout());
+
+        AdvanceTime(20ms);
+        auto expire_time = manager.Expire();
+
+        THEN("the released timer is not invoked")
+        {
+            REQUIRE_FALSE(second);
+            REQUIRE(expire_time == std::nullopt);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "starting a timer from a callback fails when all are in use")
+{
+    TimerManager manager(m_sem);
+
+    std::vector<TimerHandle> timers;
+    for (auto i = 0; i < kMaxTimers - 1; i++)
+    {
+        timers.push_back(manager.StartTimer(1s, []() { return std::nullopt; }));
+        REQUIRE(timers.back());
+    }
+
+    TimerHandle from_callback;
+    auto calls = 0;
+    auto timer = manager.StartTimer(10ms, [&manager, &from_callback, &calls]() {
+        calls++;
+        from_callback = manager.StartTimer(1ms, []() { return std::nullopt; });
+        return 10ms;
+    });
+    REQUIRE(timer);
+
+    WHEN("the callback runs")
+    {
+        AdvanceTime(10ms);
+        auto expire_time = manager.Expire();
+
+        THEN("the new timer is not started, but the periodic timer continues")
+        {
+            REQUIRE(calls == 1);
+            REQUIRE(from_callback == nullptr);
+            REQUIRE(expire_time == 10ms);
+
+            AdvanceTime(10ms);
+            manager.Expire();
+            REQUIRE(calls == 2);
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(ThreadTimerFixture, "a timer started in OnActivation sets the next wakeup of the thread")
 {
     DoRunLoop();
