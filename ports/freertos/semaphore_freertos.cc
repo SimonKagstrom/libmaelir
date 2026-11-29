@@ -1,8 +1,8 @@
 #include "semaphore.hh"
 
+#include "freertos_port.hh"
+
 #include <cassert>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 
 using namespace os;
 
@@ -45,7 +45,7 @@ counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
 }
 
 template <ptrdiff_t least_max_value>
-bool IRAM_ATTR
+bool FREERTOS_PORT_ISR_ATTR
 counting_semaphore<least_max_value>::release_from_isr(ptrdiff_t update) noexcept
 {
     BaseType_t woken = false;

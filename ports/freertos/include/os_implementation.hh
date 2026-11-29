@@ -1,11 +1,10 @@
 #pragma once
 
+// The FreeRTOS headers, and the platform parts (task creation, memory), come from the platform
+#include "freertos_port.hh"
 #include "thread_parameters.hh"
 
-#include <esp_heap_caps.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/idf_additions.h>
-#include <freertos/task.h>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <new>
@@ -78,15 +77,15 @@ void WaitThreadExit(ThreadHandle thread);
 
 template <typename T>
 inline mem_unique_ptr<T>
-AllocEsp32Mem(auto alignment, auto flags)
+AllocPortMem(size_t alignment, void* (*alloc)(size_t alignment, size_t size))
 {
     const size_t alloc_alignment = alignment > alignof(T) ? alignment : alignof(T);
-    void* raw_ptr = heap_caps_aligned_calloc(alloc_alignment, 1, sizeof(T), flags);
+    void* raw_ptr = alloc(alloc_alignment, sizeof(T));
     auto deleter = +[](T* ptr) {
         if (ptr != nullptr)
         {
             ptr->~T();
-            heap_caps_free(ptr);
+            freertos_port::FreeMem(ptr);
         }
     };
 
@@ -104,14 +103,14 @@ template <typename T>
 inline mem_unique_ptr<T>
 AllocFastMem(unsigned alignment)
 {
-    return AllocEsp32Mem<T>(alignment, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return AllocPortMem<T>(alignment, freertos_port::AllocFastMem);
 }
 
 template <typename T>
 inline mem_unique_ptr<T>
 AllocSlowMem(unsigned alignment)
 {
-    return AllocEsp32Mem<T>(alignment, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return AllocPortMem<T>(alignment, freertos_port::AllocSlowMem);
 }
 
 } // namespace detail

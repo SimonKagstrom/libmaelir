@@ -1,4 +1,4 @@
-add_subdirectory(.. libmaelir)
+add_subdirectory(../.. libmaelir)
 
 add_subdirectory(blitter_host)
 add_subdirectory(curl_https_client)

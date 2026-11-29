@@ -1,16 +1,13 @@
 #include "base_thread.hh"
+#include "freertos_port.hh"
 #include "time.hh"
-
-#include <freertos/FreeRTOS.h>
-#include <freertos/idf_additions.h>
-#include <freertos/task.h>
 
 using namespace os;
 
 void
 os::detail::WaitThreadExit(ThreadHandle thread)
 {
-    vTaskDeleteWithCaps(thread->m_task);
+    freertos_port::DeleteTask(thread->m_task);
 
     delete thread->m_private_data;
     delete thread;
@@ -36,14 +33,14 @@ os::detail::StartThread(const char* name,
     out->m_task = nullptr;
     out->m_private_data->m_thread_loop = thread_loop;
 
-    xTaskCreatePinnedToCore(
+    freertos_port::CreateTask(
         [](void* arg) { static_cast<ThreadHandle>(arg)->m_private_data->m_thread_loop(); },
         name,
         stack_size,
         out,
         prio,
         &out->m_task,
-        std::to_underlying(core));
+        core);
     return out;
 }
 

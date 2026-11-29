@@ -47,7 +47,7 @@ add-hoc shared state.
 
 # Hardware abstraction
 * New hardware drivers go into hal/i_*.hh as an abstract interface
-* Implementation is in esp32 and qt
+* Implementation is in ports/esp32 and ports/qt
 * Regular code use only the interface
 * Trompeloeil mocks of the interface is added for the unit tests
 

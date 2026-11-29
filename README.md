@@ -13,4 +13,23 @@ cmake -GNinja -B radbuzz_unittest <path-to-libmaelir>/test/unittest/
 
 ## Linking
 To use from other project, use `add_subdirectory()` from your `CMakeLists.txt`, adding
-either `qt/`, `esp32/` or the `test/` directories.
+either `ports/qt/`, `ports/esp32/` or the `test/` directories.
+
+## Ports
+A port is selected by adding its directory, which defines these alias targets:
+
+* `os_implementation`: threads, semaphores, time and memory. Provides `os_implementation.hh`
+  (see [ports/freertos/include/os_implementation.hh](ports/freertos/include/os_implementation.hh))
+  and implements `semaphore.hh` and `time.hh`
+* `libmaelir_target`: provides `debug_assert.hh`
+* `https_client_implementation` (optional): implements `https_client.hh`
+
+The application defines `display_properties`, e.g., `display_800x480`, when using the display
+parts.
+
+`ports/freertos` is the OS implementation for FreeRTOS platforms. These also define a
+`freertos_port` alias, providing `freertos_port.hh` with the platform parts: FreeRTOS headers,
+task creation and deletion, memory allocation and `FREERTOS_PORT_ISR_ATTR`. See
+[ports/esp32/freertos_port_esp32](ports/esp32/freertos_port_esp32).
+
+`ThreadCore` is a hint, which can be ignored on single-core platforms.
