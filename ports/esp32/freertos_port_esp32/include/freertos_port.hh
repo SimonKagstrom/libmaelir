@@ -19,23 +19,18 @@
 namespace os::freertos_port
 {
 
-inline BaseType_t
-CreateTask(TaskFunction_t function,
-           const char* name,
-           uint32_t stack_size,
-           void* arg,
-           UBaseType_t priority,
-           TaskHandle_t* task,
-           ThreadCore core)
+inline TaskHandle_t
+CreateStaticTask(TaskFunction_t function,
+                 const char* name,
+                 uint32_t stack_size,
+                 void* arg,
+                 UBaseType_t priority,
+                 StackType_t* stack,
+                 StaticTask_t* tcb,
+                 ThreadCore core)
 {
-    return xTaskCreatePinnedToCore(
-        function, name, stack_size, arg, priority, task, std::to_underlying(core));
-}
-
-inline void
-DeleteTask(TaskHandle_t task)
-{
-    vTaskDeleteWithCaps(task);
+    return xTaskCreateStaticPinnedToCore(
+        function, name, stack_size, arg, priority, stack, tcb, std::to_underlying(core));
 }
 
 // Zeroed memory

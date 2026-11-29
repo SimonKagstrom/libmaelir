@@ -29,7 +29,7 @@ parts.
 
 `ports/freertos` is the OS implementation for FreeRTOS platforms. These also define a
 `freertos_port` alias, providing `freertos_port.hh` with the platform parts: FreeRTOS headers,
-task creation and deletion, memory allocation and `FREERTOS_PORT_ISR_ATTR`. See
+static task creation, memory allocation and `FREERTOS_PORT_ISR_ATTR`. See
 [ports/esp32/freertos_port_esp32](ports/esp32/freertos_port_esp32).
 
 `ThreadCore` is a hint, which can be ignored on single-core platforms.

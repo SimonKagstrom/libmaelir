@@ -4,13 +4,40 @@
 
 using namespace os;
 
+namespace
+{
+
+void
+ThreadEntry(void* arg)
+{
+    auto thread = static_cast<ThreadHandle>(arg);
+
+    (*thread->m_thread_loop)();
+    xSemaphoreGive(thread->m_exited);
+
+    // FreeRTOS tasks must not return. WaitThreadExit deletes the task
+    vTaskSuspend(nullptr);
+}
+
+} // namespace
+
 void
 os::detail::WaitThreadExit(ThreadHandle thread)
 {
-    freertos_port::DeleteTask(thread->m_task);
+    xSemaphoreTake(thread->m_exited, portMAX_DELAY);
 
-    delete thread->m_private_data;
-    delete thread;
+    // Suspended also means not running on any core, so the task is deleted immediately and
+    // the memory can be freed
+    while (eTaskGetState(GetTask(thread)) != eSuspended)
+    {
+        vTaskDelay(1);
+    }
+    vTaskDelete(GetTask(thread));
+    vSemaphoreDelete(thread->m_exited);
+
+    delete thread->m_thread_loop;
+    freertos_port::FreeMem(thread->m_stack);
+    freertos_port::FreeMem(thread);
 }
 
 os::ThreadHandle
@@ -28,19 +55,20 @@ os::detail::StartThread(const char* name,
     assert(prio < configMAX_PRIORITIES);
     assert(prio > 0);
 
-    auto out = new ThreadContext;
-    out->m_private_data = new ThreadContext::Data;
-    out->m_task = nullptr;
-    out->m_private_data->m_thread_loop = thread_loop;
+    // Zeroed, and in internal memory as FreeRTOS requires for the TCB and stack
+    auto out = static_cast<ThreadContext*>(
+        freertos_port::AllocFastMem(alignof(ThreadContext), sizeof(ThreadContext)));
+    assert(out);
+    out->m_stack = static_cast<StackType_t*>(
+        freertos_port::AllocFastMem(portBYTE_ALIGNMENT, stack_size * sizeof(StackType_t)));
+    assert(out->m_stack);
+    out->m_exited = xSemaphoreCreateBinaryStatic(&out->m_exited_buffer);
+    out->m_thread_loop = new std::function<void()>(thread_loop);
 
-    freertos_port::CreateTask(
-        [](void* arg) { static_cast<ThreadHandle>(arg)->m_private_data->m_thread_loop(); },
-        name,
-        stack_size,
-        out,
-        prio,
-        &out->m_task,
-        core);
+    [[maybe_unused]] auto task = freertos_port::CreateStaticTask(
+        ThreadEntry, name, stack_size, out, prio, out->m_stack, &out->m_tcb, core);
+    assert(task == GetTask(out));
+
     return out;
 }
 

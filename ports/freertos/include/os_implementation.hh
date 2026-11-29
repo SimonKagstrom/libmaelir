@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <new>
+#include <type_traits>
 
 namespace os
 {
@@ -22,15 +23,22 @@ namespace os::detail
 
 struct ThreadContext
 {
-    struct Data
-    {
-        std::function<void()> m_thread_loop;
-    };
-
-    TaskHandle_t m_task;
-
-    Data* m_private_data;
+    // The task is created statically in m_tcb, so the task handle is also the context
+    StaticTask_t m_tcb;
+    StaticSemaphore_t m_exited_buffer;
+    SemaphoreHandle_t m_exited;
+    StackType_t* m_stack;
+    std::function<void()>* m_thread_loop;
 };
+
+// For the handle to context conversion
+static_assert(std::is_standard_layout_v<ThreadContext>);
+
+inline TaskHandle_t
+GetTask(ThreadContext* thread)
+{
+    return reinterpret_cast<TaskHandle_t>(&thread->m_tcb);
+}
 
 } // namespace os::detail
 
@@ -41,16 +49,11 @@ using ThreadHandle = detail::ThreadContext*;
 namespace detail
 {
 
+/// @brief Get the current thread. Only valid in threads created with StartThread
 inline ThreadHandle
 GetCurrentThread()
 {
-    // Get the current FreeRTOS task handle
-    TaskHandle_t handle = xTaskGetCurrentTaskHandle();
-
-    // Calculate the ThreadContext pointer using the offset of m_task
-    auto context_ptr =
-        reinterpret_cast<char*>(handle) - offsetof(os::detail::ThreadContext, m_task);
-    return reinterpret_cast<ThreadHandle>(context_ptr);
+    return reinterpret_cast<ThreadHandle>(xTaskGetCurrentTaskHandle());
 }
 
 ThreadHandle StartThread(const char* name,
@@ -63,13 +66,13 @@ ThreadHandle StartThread(const char* name,
 inline void
 AwakeThread(ThreadHandle thread)
 {
-    vTaskResume(thread->m_task);
+    vTaskResume(GetTask(thread));
 }
 
 inline void
 SuspendThread(ThreadHandle thread)
 {
-    vTaskSuspend(thread->m_task);
+    vTaskSuspend(GetTask(thread));
 }
 
 void WaitThreadExit(ThreadHandle thread);
