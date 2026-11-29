@@ -8,5 +8,6 @@ application_state:
   clock: 0
   gps_utc: 0
   timezone: 0
+  battery_soc: 0
   configuration:
     brightness_mode: BrightnessMode::kAuto

@@ -34,6 +34,10 @@ parameters:
   timezone:
     type: int16_t
 
+  # The battery state of charge in percent, 0..100
+  battery_soc:
+    type: uint8_t
+
   # Settings. The application can add its own to the group
   configuration:
     # The display brightness, see BrightnessController

@@ -23,10 +23,6 @@ parameters:
   call_ongoing:
     type: bool
 
-  # The battery state of charge in percent, 0..100. Sent to the phone
-  battery_soc:
-    type: uint8_t
-
 application_state:
   navigation:
     active: false
@@ -34,4 +30,3 @@ application_state:
     distance_to_next: 0
     next_street: ""
   call_ongoing: false
-  battery_soc: 0
