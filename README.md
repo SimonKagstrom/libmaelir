@@ -33,3 +33,14 @@ static task creation, memory allocation and `FREERTOS_PORT_ISR_ATTR`. See
 [ports/esp32/freertos_port_esp32](ports/esp32/freertos_port_esp32).
 
 `ThreadCore` is a hint, which can be ignored on single-core platforms.
+
+## BLE and Gadgetbridge
+`BleConnection` and `GadgetBridge` are pooled threads, which run on a job pool of their own, with
+`BleConnection` attached first. The application provides the `hal::IBleServer` implementation,
+and for `GadgetBridge`:
+
+* `libmaelir_gadget_bridge_application_state` as a base of its application state (after
+  `libmaelir_application_state`)
+* `MSG::GadgetBridgeMessages` in its `MSG::AllMessages`
+
+The libmaelir unittests use these, so applications building them need them as well.

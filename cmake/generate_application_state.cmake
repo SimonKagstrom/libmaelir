@@ -1,11 +1,12 @@
-# Application state from YAML files, which can be composed from a base, e.g.,
+# Application state from YAML files, which can be composed from one or more bases, e.g.,
 #
 #   declare_application_state(common_state FILES parameters_common.yml)
 #   generate_application_state(my_state BASE common_state FILES parameters.yml application_state.yml)
 #
-# The base files come before the own files, and relative paths are from the calling directory.
-# The base is linked, so its usage requirements (include directories etc) come along. It can be
-# defined before or after, since its files are only looked up at generate time.
+# The base files come before the own files (in the order of the bases), and relative paths are
+# from the calling directory. The bases are linked, so their usage requirements (include
+# directories etc) come along. They can be defined before or after, since their files are only
+# looked up at generate time.
 #
 # Parameters can be grouped (also in several levels) in the YAML files, e.g.,
 #
@@ -19,18 +20,18 @@
 
 # Collect the YAML files of BASE and FILES into OUT_VAR
 function(_collect_application_state_files DEST_LIBRARY OUT_VAR)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "BASE" "FILES")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "BASE;FILES")
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${DEST_LIBRARY}: Unknown arguments ${ARG_UNPARSED_ARGUMENTS}")
     endif()
 
     set(files)
-    if(ARG_BASE)
+    foreach(base IN LISTS ARG_BASE)
         # Evaluated at generate time, so the base can be defined after this. The base's
         # files can in turn refer to its base, hence TARGET_GENEX_EVAL
-        set(files
-            "$<TARGET_GENEX_EVAL:${ARG_BASE},$<TARGET_PROPERTY:${ARG_BASE},APPLICATION_STATE_FILES>>")
-    endif()
+        list(APPEND files
+            "$<TARGET_GENEX_EVAL:${base},$<TARGET_PROPERTY:${base},APPLICATION_STATE_FILES>>")
+    endforeach()
 
     foreach(file IN LISTS ARG_FILES)
         get_filename_component(file ${file} ABSOLUTE)

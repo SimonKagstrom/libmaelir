@@ -22,11 +22,21 @@ FetchContent_Declare(
   GIT_SHALLOW    TRUE
 )
 
+# "The DOWNLOAD_EXTRACT_TIMESTAMP option was not given and policy..."
+cmake_policy(SET CMP0135 NEW)
+
+# SYSTEM, to silence warnings from its headers. 3.12.0 uses std::is_trivial, which GCC 15 warns
+# about since it's deprecated in C++26 (fixed upstream, but not yet in a release)
+FetchContent_Declare(json
+    SYSTEM
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+)
+
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CONFIG_LV_BUILD_DEMOS OFF)
 set(CONFIG_LV_BUILD_EXAMPLES OFF)
 
-FetchContent_MakeAvailable(etl pngdec lvgl)
+FetchContent_MakeAvailable(etl pngdec lvgl json)
 set(PNGDEC_SRC ${pngdec_SOURCE_DIR}/src)
 
 if ("${IDF_TARGET}" STREQUAL "")
