@@ -5,8 +5,9 @@
 
 using namespace os;
 
-namespace os
+namespace
 {
+
 struct Impl
 {
     Impl(int desired)
@@ -18,22 +19,11 @@ struct Impl
     std::vector<ThreadHandle> waiting_threads;
 };
 
-} // namespace os
-
-
-template <ptrdiff_t least_max_value>
-counting_semaphore<least_max_value>::counting_semaphore(ptrdiff_t desired) noexcept
+Impl&
+GetImpl(void* handle)
 {
-    m_impl = std::make_unique<Impl>(desired);
+    return *static_cast<Impl*>(handle);
 }
-
-template <ptrdiff_t least_max_value>
-counting_semaphore<least_max_value>::~counting_semaphore()
-{
-}
-
-namespace
-{
 
 template <ptrdiff_t least_max_value>
 void
@@ -51,6 +41,19 @@ DoRelease(Impl& impl, ptrdiff_t update)
 
 } // namespace
 
+
+template <ptrdiff_t least_max_value>
+counting_semaphore<least_max_value>::counting_semaphore(ptrdiff_t desired) noexcept
+    : m_handle(new Impl(static_cast<int>(desired)))
+{
+}
+
+template <ptrdiff_t least_max_value>
+counting_semaphore<least_max_value>::~counting_semaphore()
+{
+    delete &GetImpl(m_handle);
+}
+
 template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
@@ -61,14 +64,14 @@ counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
         os::detail::NonIsrCallsInInterruptContext()++;
     }
 
-    DoRelease<least_max_value>(*m_impl, update);
+    DoRelease<least_max_value>(GetImpl(m_handle), update);
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::release_from_isr(ptrdiff_t update) noexcept
 {
-    DoRelease<least_max_value>(*m_impl, update);
+    DoRelease<least_max_value>(GetImpl(m_handle), update);
 
     return false;
 }
@@ -77,25 +80,29 @@ template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::acquire() noexcept
 {
-    if (m_impl->value == 0)
+    auto& impl = GetImpl(m_handle);
+
+    if (impl.value == 0)
     {
         auto thread = os::GetCurrentThread();
         os::SuspendThread(thread);
-        m_impl->waiting_threads.push_back(thread);
+        impl.waiting_threads.push_back(thread);
         return;
     }
-    m_impl->value = std::clamp(m_impl->value - 1, 0, static_cast<int>(least_max_value));
+    impl.value = std::clamp(impl.value - 1, 0, static_cast<int>(least_max_value));
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::try_acquire() noexcept
 {
-    if (m_impl->value == 0)
+    auto& impl = GetImpl(m_handle);
+
+    if (impl.value == 0)
     {
         return false;
     }
-    m_impl->value = std::clamp(m_impl->value - 1, 0, static_cast<int>(least_max_value));
+    impl.value = std::clamp(impl.value - 1, 0, static_cast<int>(least_max_value));
     return true;
 }
 

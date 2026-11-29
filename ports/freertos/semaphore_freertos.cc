@@ -6,42 +6,29 @@
 
 using namespace os;
 
-namespace os
-{
-struct Impl
-{
-    Impl(auto least_max_value, auto desired)
-    {
-        m_sem = xSemaphoreCreateCounting(least_max_value, desired);
-    }
-
-    ~Impl()
-    {
-        vSemaphoreDelete(m_sem);
-    }
-
-    SemaphoreHandle_t m_sem;
-};
-
-} // namespace os
-
+// m_handle is the SemaphoreHandle_t. Casted directly, since a helper might not be inlined into
+// the ISR path
 
 template <ptrdiff_t least_max_value>
 counting_semaphore<least_max_value>::counting_semaphore(ptrdiff_t desired) noexcept
+    // From the FreeRTOS heap, i.e., internal memory, so that it's usable from ISRs when the cache
+    // is disabled
+    : m_handle(xSemaphoreCreateCounting(least_max_value, desired))
 {
-    m_impl = std::make_unique<Impl>(least_max_value, desired);
+    assert(m_handle);
 }
 
 template <ptrdiff_t least_max_value>
 counting_semaphore<least_max_value>::~counting_semaphore()
 {
+    vSemaphoreDelete(static_cast<SemaphoreHandle_t>(m_handle));
 }
 
 template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
 {
-    xSemaphoreGive(m_impl->m_sem);
+    xSemaphoreGive(static_cast<SemaphoreHandle_t>(m_handle));
 }
 
 template <ptrdiff_t least_max_value>
@@ -49,7 +36,7 @@ bool FREERTOS_PORT_ISR_ATTR
 counting_semaphore<least_max_value>::release_from_isr(ptrdiff_t update) noexcept
 {
     BaseType_t woken = false;
-    xSemaphoreGiveFromISR(m_impl->m_sem, &woken);
+    xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(m_handle), &woken);
     return woken;
 }
 
@@ -57,21 +44,22 @@ template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::acquire() noexcept
 {
-    xSemaphoreTake(m_impl->m_sem, portMAX_DELAY);
+    xSemaphoreTake(static_cast<SemaphoreHandle_t>(m_handle), portMAX_DELAY);
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::try_acquire() noexcept
 {
-    return xSemaphoreTake(m_impl->m_sem, 0) == pdTRUE;
+    return xSemaphoreTake(static_cast<SemaphoreHandle_t>(m_handle), 0) == pdTRUE;
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::try_acquire_for_ms(const milliseconds time)
 {
-    return xSemaphoreTake(m_impl->m_sem, time.count() / portTICK_PERIOD_MS) == pdTRUE;
+    return xSemaphoreTake(static_cast<SemaphoreHandle_t>(m_handle),
+                          time.count() / portTICK_PERIOD_MS) == pdTRUE;
 }
 
 namespace os

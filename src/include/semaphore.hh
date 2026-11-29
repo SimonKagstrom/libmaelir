@@ -8,13 +8,13 @@
 
 namespace os
 {
-struct Impl;
 
 // From std::semaphore
 template <ptrdiff_t least_max_value = INT32_MAX>
 class counting_semaphore : public IEventNotifier
 {
-    std::unique_ptr<Impl> m_impl;
+    // Owned by the port. On FreeRTOS, the semaphore handle itself to avoid an extra allocation
+    void* m_handle;
 
 public:
     explicit counting_semaphore(ptrdiff_t desired) noexcept;

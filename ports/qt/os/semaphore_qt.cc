@@ -4,37 +4,35 @@
 
 using namespace os;
 
-namespace os
+namespace
 {
-struct Impl
+
+QSemaphore&
+Sem(void* handle)
 {
-    Impl(int desired)
-        : m_sem(desired)
-    {
-    }
+    return *static_cast<QSemaphore*>(handle);
+}
 
-    QSemaphore m_sem;
-};
-
-} // namespace os
+} // namespace
 
 
 template <ptrdiff_t least_max_value>
 counting_semaphore<least_max_value>::counting_semaphore(ptrdiff_t desired) noexcept
+    : m_handle(new QSemaphore(desired))
 {
-    m_impl = std::make_unique<Impl>(desired);
 }
 
 template <ptrdiff_t least_max_value>
 counting_semaphore<least_max_value>::~counting_semaphore()
 {
+    delete &Sem(m_handle);
 }
 
 template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
 {
-    m_impl->m_sem.release(update);
+    Sem(m_handle).release(update);
 }
 
 template <ptrdiff_t least_max_value>
@@ -50,21 +48,21 @@ template <ptrdiff_t least_max_value>
 void
 counting_semaphore<least_max_value>::acquire() noexcept
 {
-    m_impl->m_sem.acquire();
+    Sem(m_handle).acquire();
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::try_acquire() noexcept
 {
-    return m_impl->m_sem.tryAcquire();
+    return Sem(m_handle).tryAcquire();
 }
 
 template <ptrdiff_t least_max_value>
 bool
 counting_semaphore<least_max_value>::try_acquire_for_ms(const milliseconds time)
 {
-    return m_impl->m_sem.tryAcquire(1, time.count());
+    return Sem(m_handle).tryAcquire(1, time.count());
 }
 
 namespace os
