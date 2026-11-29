@@ -3,6 +3,7 @@
 #include "bresenham.hh"
 #include "debug_assert.hh"
 #include "hal/i_display.hh"
+#include "i_display_properties.hh"
 #include "image.hh"
 
 #include <algorithm>

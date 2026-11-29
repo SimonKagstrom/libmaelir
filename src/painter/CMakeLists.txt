@@ -4,6 +4,7 @@ add_library(painter EXCLUDE_FROM_ALL
 
 target_link_libraries(painter
 PUBLIC
+    display_properties
     libmaelir_interface
     lvgl
     os

@@ -1,6 +1,6 @@
 #include "menu_screen.hh"
 
-#include "hal/i_display.hh"
+#include "i_display_properties.hh"
 
 #include <algorithm>
 #include <memory>

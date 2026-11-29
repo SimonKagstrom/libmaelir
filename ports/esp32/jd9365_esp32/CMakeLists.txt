@@ -14,4 +14,6 @@ PUBLIC
     idf::esp_timer
     idf::espressif__esp_lcd_jd9365
     libmaelir_interface
+PRIVATE
+    display_properties
 )

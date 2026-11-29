@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hal/i_display.hh"
+#include "i_display_properties.hh"
 
 namespace cs
 {

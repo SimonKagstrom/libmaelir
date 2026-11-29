@@ -18,4 +18,6 @@ PUBLIC
     idf::esp_timer
     idf::espressif__esp_lcd_st7701
     libmaelir_interface
+PRIVATE
+    display_properties
 )

@@ -1,6 +1,7 @@
 #include "blitter_esp32.hh"
 
 #include "debug_assert.hh"
+#include "i_display_properties.hh"
 
 #include <algorithm>
 #include <cassert>

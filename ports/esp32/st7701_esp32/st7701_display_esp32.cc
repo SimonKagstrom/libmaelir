@@ -1,5 +1,7 @@
 #include "st7701_display_esp32.hh"
 
+#include "i_display_properties.hh"
+
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
 #include <esp_lcd_panel_ops.h>

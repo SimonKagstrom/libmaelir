@@ -1,6 +1,5 @@
 #pragma once
 
-#include "i_display_properties.hh"
 #include "i_display_rotation.hh"
 
 #include <cstdint>

@@ -1,6 +1,7 @@
 #include "blitter_host.hh"
 
 #include "hal/i_display.hh"
+#include "i_display_properties.hh"
 #include "painter.hh"
 
 #include <cassert>

@@ -1,5 +1,7 @@
 #include "st7701_rgb_esp32.hh"
 
+#include "i_display_properties.hh"
+
 #include <cstring>
 #include <driver/i2c_master.h>
 #include <driver/spi_master.h>

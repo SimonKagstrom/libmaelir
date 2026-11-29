@@ -12,4 +12,6 @@ PUBLIC
     idf::espressif__esp_lcd_touch
     idf::espressif__esp_lcd_touch_gt911
     libmaelir_interface
+PRIVATE
+    display_properties
 )
