@@ -24,17 +24,6 @@ add_library(https_client_implementation ALIAS https_client_esp32)
 add_library(libmaelir_target ALIAS libmaelir_target_esp32)
 add_library(os_implementation ALIAS os_freertos)
 
-
-target_compile_definitions(etl
-INTERFACE
-    ETL_TARGET_OS_FREERTOS
-)
-
-target_link_libraries(etl
-INTERFACE
-    idf::freertos
-)
-
 # esp-idf exposes freertos/FreeRTOS.h, but etl uses "FreeRTOS.h"
 get_target_property(FREERTOS_INCLUDES idf::freertos INTERFACE_INCLUDE_DIRECTORIES)
 foreach(inc_dir ${FREERTOS_INCLUDES})

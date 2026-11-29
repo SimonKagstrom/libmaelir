@@ -24,3 +24,14 @@ PUBLIC
     base_thread
     timer_manager
 )
+
+# The FreeRTOS headers for etl come from the platform
+target_compile_definitions(etl
+INTERFACE
+    ETL_TARGET_OS_FREERTOS
+)
+
+target_link_libraries(etl
+INTERFACE
+    freertos_port
+)
