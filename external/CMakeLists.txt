@@ -39,6 +39,13 @@ set(CONFIG_LV_BUILD_EXAMPLES OFF)
 FetchContent_MakeAvailable(etl pngdec lvgl cjson)
 set(PNGDEC_SRC ${pngdec_SOURCE_DIR}/src)
 
+# Only built when linked, e.g., not for applications without a display
+foreach(lvgl_target lvgl lvgl_thorvg)
+    if(TARGET ${lvgl_target})
+        set_target_properties(${lvgl_target} PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
+endforeach()
+
 # Built here also for ESP-IDF (instead of its cjson component), for the same nesting limit and
 # stack usage reports everywhere. The parser recurses per level, so keep the stack bounded
 add_library(cjson STATIC EXCLUDE_FROM_ALL

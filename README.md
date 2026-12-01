@@ -32,6 +32,11 @@ parts.
 static task creation, memory allocation and `FREERTOS_PORT_ISR_ATTR`. See
 [ports/esp32/freertos_port_esp32](ports/esp32/freertos_port_esp32).
 
+`ports/zephyr` is the OS implementation for Zephyr, added after `find_package(Zephyr)` and
+`link_libraries(zephyr_interface)`, which gives all targets the Zephyr compile flags. The
+threads need `CONFIG_DYNAMIC_THREAD_ALLOC` and a kernel heap, and C++ `CONFIG_STD_CPP23` with
+`CONFIG_REQUIRES_FULL_LIBCPP`.
+
 `ThreadCore` is a hint, which can be ignored on single-core platforms.
 
 ## BLE and Gadgetbridge

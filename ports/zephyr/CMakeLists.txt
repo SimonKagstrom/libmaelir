@@ -1,0 +1,10 @@
+# Added after find_package(Zephyr). The application applies the Zephyr compile flags to all
+# targets first, with link_libraries(zephyr_interface)
+
+add_subdirectory(../.. libmaelir)
+
+add_subdirectory(libmaelir_target_zephyr)
+add_subdirectory(os)
+
+add_library(libmaelir_target ALIAS libmaelir_target_zephyr)
+add_library(os_implementation ALIAS os_zephyr)
