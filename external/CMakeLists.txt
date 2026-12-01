@@ -32,9 +32,14 @@ FetchContent_Declare(
   SOURCE_SUBDIR  none
 )
 
+# Normal variables, so that lvgl's option() doesn't put them in the cache. Zephyr treats CONFIG_*
+# cache variables as Kconfig symbols, and aborts on reconfiguration
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CONFIG_LV_BUILD_DEMOS OFF)
 set(CONFIG_LV_BUILD_EXAMPLES OFF)
+set(CONFIG_LV_USE_PRIVATE_API OFF)
+set(CONFIG_LV_USE_THORVG ON)
+set(CONFIG_LV_USE_THORVG_INTERNAL ON)
 
 FetchContent_MakeAvailable(etl pngdec lvgl cjson)
 set(PNGDEC_SRC ${pngdec_SOURCE_DIR}/src)

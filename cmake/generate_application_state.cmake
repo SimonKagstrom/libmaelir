@@ -93,6 +93,8 @@ function(generate_application_state DEST_LIBRARY)
         # parameter_list.hh, also without a base
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../application_state/include
     )
+    # shared_ptr.hh
+    target_link_libraries(${DEST_LIBRARY} PUBLIC libmaelir_interface)
     if(files_BASE)
         target_link_libraries(${DEST_LIBRARY} PUBLIC ${files_BASE})
     endif()

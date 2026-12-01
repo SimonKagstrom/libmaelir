@@ -12,4 +12,5 @@ PUBLIC
     libmaelir_interface
     # This is an alias to the build target state
     generated_application_state
+    os
 )

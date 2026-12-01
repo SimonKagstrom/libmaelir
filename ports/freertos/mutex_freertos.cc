@@ -1,6 +1,5 @@
-#include "mutex.hh"
-
 #include "freertos_port.hh"
+#include "mutex.hh"
 
 #include <cassert>
 

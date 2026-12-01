@@ -9,6 +9,7 @@ if(IDF_TARGET_ARCH STREQUAL "xtensa")
 endif()
 
 add_library(os_freertos EXCLUDE_FROM_ALL
+    mutex_freertos.cc
     os_implementation_freertos.cc
     semaphore_freertos.cc
 )

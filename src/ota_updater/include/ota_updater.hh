@@ -1,11 +1,11 @@
 #pragma once
 
 #include "application_state.hh"
-#include "pooled_thread_base.hh"
 #include "hal/i_ota_updater.hh"
 #include "listener_cookie.hh"
+#include "mutex.hh"
+#include "pooled_thread_base.hh"
 
-#include <etl/mutex.h>
 #include <string>
 
 class OtaUpdater : public PooledThreadBase
@@ -13,8 +13,7 @@ class OtaUpdater : public PooledThreadBase
 public:
     OtaUpdater(hal::IOtaUpdater& updater, ApplicationState& application_state);
 
-    ListenerCookie
-    SubscribeOnProgress(const std::function<void(uint8_t)>& progress);
+    ListenerCookie SubscribeOnProgress(const std::function<void(uint8_t)>& progress);
 
     bool ApplicationHasBeenUpdated() const;
 
@@ -33,5 +32,5 @@ private:
     std::function<void(uint8_t)> m_progress;
     os::TimerHandle m_application_valid_timer;
 
-    etl::mutex m_mutex;
+    os::mutex m_mutex;
 };

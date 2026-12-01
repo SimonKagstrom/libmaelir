@@ -19,7 +19,9 @@ add_subdirectory(mock_https_client)
 add_subdirectory(unittest_messages)
 
 add_library(os_implementation_unittest EXCLUDE_FROM_ALL
+  os/mutex_unittest.cc
   os/os_implementation.cc
+  os/shared_ptr_unittest.cc
 )
 
 # See https://github.com/rollbear/trompeloeil/issues/342

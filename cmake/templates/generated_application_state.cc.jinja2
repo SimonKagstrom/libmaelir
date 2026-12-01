@@ -10,7 +10,7 @@ void AS::storage::state::SetupDefaultValues()
 {
     {%- for asp in application_state_parameters %}
     {%- if asp.parameter.is_atomic == false %}
-    {{ asp.parameter.id }} = std::make_shared<{{ asp.parameter.type }}>(DefaultValue<struct {{ asp.parameter.name }}>());
+    {{ asp.parameter.id }} = os::make_shared<{{ asp.parameter.type }}>(DefaultValue<struct {{ asp.parameter.name }}>());
     {%- else %}
     {{ asp.parameter.id }} = DefaultValue<struct {{ asp.parameter.name }}>();
     {%- endif %}

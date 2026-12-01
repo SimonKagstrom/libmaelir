@@ -3,12 +3,13 @@
 #include "event_notifier.hh"
 #include "generated_application_state.hh"
 #include "listener_cookie.hh"
+#include "mutex.hh"
+#include "shared_ptr.hh"
 
 #include <array>
 #include <atomic>
 #include <etl/bitset.h>
 #include <etl/delegate.h>
-#include <etl/mutex.h>
 #include <etl/vector.h>
 #include <memory>
 #include <mutex>
@@ -25,26 +26,19 @@ using ListenerBitset = etl::bitset<kMaxApplicationStateListeners, uint32_t>;
 namespace AS::storage
 {
 
-/*
- * We'd like to use std::atomic<std::shared_ptr<T>>, but libc++ (clang) doesn't support that.
- * The free functions are deprecated since C++20, so silence that warning for these only.
- */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 template <typename T>
-std::shared_ptr<const T>
-LoadShared(const std::shared_ptr<T>& pointer)
+os::shared_ptr<const T>
+LoadShared(const os::shared_ptr<T>& pointer)
 {
-    return std::atomic_load_explicit(&pointer, std::memory_order_acquire);
+    return os::LoadShared(pointer);
 }
 
 template <typename T>
 void
-StoreShared(std::shared_ptr<T>& pointer, std::shared_ptr<T> value)
+StoreShared(os::shared_ptr<T>& pointer, os::shared_ptr<T> value)
 {
-    std::atomic_store_explicit(&pointer, std::move(value), std::memory_order_release);
+    os::StoreShared(pointer, std::move(value));
 }
-#pragma GCC diagnostic pop
 
 template <class... T>
 struct partial_state : public T...
@@ -98,7 +92,7 @@ using value_type_of = std::remove_cvref_t<decltype(std::declval<S&>().template G
  */
 template <typename S>
 using cached_type_of =
-    std::conditional_t<S::IsAtomic(), value_type_of<S>, std::shared_ptr<const value_type_of<S>>>;
+    std::conditional_t<S::IsAtomic(), value_type_of<S>, os::shared_ptr<const value_type_of<S>>>;
 
 template <typename S>
 struct cache_slot
@@ -272,14 +266,14 @@ public:
                 }
             }
 
-            std::unique_lock<etl::mutex> GetLock() const
+            std::unique_lock<os::mutex> GetLock() const
             {
                 if constexpr (sizeof...(T) == 1)
                 {
                     // No mutex needed here
-                    return std::unique_lock<etl::mutex>();
+                    return std::unique_lock<os::mutex>();
                 }
-                return std::unique_lock<etl::mutex>(m_parent.m_mutex);
+                return std::unique_lock<os::mutex>(m_parent.m_mutex);
             }
 
             ApplicationState& m_parent;
@@ -648,7 +642,7 @@ private:
 
             AS::storage::StoreShared(
                 m_global_state.GetRef<T>(),
-                std::make_shared<element_type>(std::forward<decltype(value)>(value)));
+                os::make_shared<element_type>(std::forward<decltype(value)>(value)));
         }
     }
 
@@ -687,7 +681,7 @@ private:
 
     AS::storage::state m_global_state;
 
-    etl::mutex m_mutex;
+    os::mutex m_mutex;
 
     // The listeners of each parameter
     std::array<ListenerBitset, AS::kLastIndex + 1> m_listeners;

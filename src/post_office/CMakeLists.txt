@@ -11,4 +11,5 @@ target_link_libraries(post_office
 PUBLIC
     libmaelir_interface
     base_messages
+    os
 )

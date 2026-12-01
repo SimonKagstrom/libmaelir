@@ -2,11 +2,12 @@
 
 #include "event_notifier.hh"
 #include "message_helpers.hh"
+#include "mutex.hh"
+#include "shared_ptr.hh"
 
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <etl/mutex.h>
 #include <etl/vector.h>
 #include <functional>
 #include <memory>
@@ -26,7 +27,7 @@ namespace detail
 struct RawEnvelope
 {
     uint8_t index;
-    std::shared_ptr<const void> message;
+    os::shared_ptr<const void> message;
 };
 
 // Shared between the subscriber and the post office, so that a Send in progress can
@@ -49,7 +50,7 @@ public:
     void Detach();
 
 private:
-    etl::mutex m_mutex;
+    os::mutex m_mutex;
     IEventNotifier* m_notifier;
 
     // Pushed to by the senders, under the lock
@@ -97,15 +98,15 @@ public:
         Drainer& On(auto handler)
         {
             using Handler = decltype(handler);
-            static_assert(std::is_invocable_v<Handler, std::shared_ptr<const T>> ||
+            static_assert(std::is_invocable_v<Handler, os::shared_ptr<const T>> ||
                               std::is_invocable_v<Handler>,
                           "The handler must take the message, or nothing");
 
             m_handlers[detail::IndexOfImpl<T, Messages>::Get()] =
                 [h = std::move(handler)](const detail::RawEnvelope& raw) {
-                    if constexpr (std::is_invocable_v<Handler, std::shared_ptr<const T>>)
+                    if constexpr (std::is_invocable_v<Handler, os::shared_ptr<const T>>)
                     {
-                        h(std::static_pointer_cast<const T>(raw.message));
+                        h(os::static_pointer_cast<const T>(raw.message));
                     }
                     else
                     {
@@ -145,14 +146,14 @@ public:
     } // guaranteed copy elision, no move needed
 
 private:
-    Mailbox(PostOffice<Messages>& post_office, std::shared_ptr<detail::MailboxImpl> impl)
+    Mailbox(PostOffice<Messages>& post_office, os::shared_ptr<detail::MailboxImpl> impl)
         : m_post_office(post_office)
         , m_impl(std::move(impl))
     {
     }
 
     PostOffice<Messages>& m_post_office;
-    std::shared_ptr<detail::MailboxImpl> m_impl;
+    os::shared_ptr<detail::MailboxImpl> m_impl;
 };
 
 
@@ -175,7 +176,7 @@ public:
     {
         static_assert(sizeof...(MessageTypes) > 0, "Subscribe requires at least one message");
 
-        auto impl = std::make_shared<detail::MailboxImpl>(notifier);
+        auto impl = os::make_shared<detail::MailboxImpl>(notifier);
 
         // Lock context
         {
@@ -199,8 +200,8 @@ public:
         constexpr auto index = IndexOf<MessageType>();
 
         // A single allocation, freed when the last receiver has dropped it
-        std::shared_ptr<const void> p = std::make_shared<const MessageType>(std::move(message));
-        etl::vector<std::shared_ptr<detail::MailboxImpl>, kMaxSubscribersPerMessage> receivers;
+        os::shared_ptr<const void> p = os::make_shared<const MessageType>(std::move(message));
+        etl::vector<os::shared_ptr<detail::MailboxImpl>, kMaxSubscribersPerMessage> receivers;
 
         // Lock context
         {
@@ -235,14 +236,14 @@ private:
         return detail::IndexOfImpl<T, Messages>::Get();
     }
 
-    void AddSubscriber(uint8_t index, const std::shared_ptr<detail::MailboxImpl>& impl)
+    void AddSubscriber(uint8_t index, const os::shared_ptr<detail::MailboxImpl>& impl)
     {
         assert(m_subscribers[index].size() < kMaxSubscribersPerMessage);
 
         m_subscribers[index].push_back(impl);
     }
 
-    void Unsubscribe(const std::shared_ptr<detail::MailboxImpl>& impl)
+    void Unsubscribe(const os::shared_ptr<detail::MailboxImpl>& impl)
     {
         std::lock_guard lock(m_mutex);
 
@@ -252,7 +253,7 @@ private:
         }
     }
 
-    etl::mutex m_mutex;
-    std::array<std::vector<std::shared_ptr<detail::MailboxImpl>>, std::tuple_size_v<Messages>>
+    os::mutex m_mutex;
+    std::array<std::vector<os::shared_ptr<detail::MailboxImpl>>, std::tuple_size_v<Messages>>
         m_subscribers;
 };

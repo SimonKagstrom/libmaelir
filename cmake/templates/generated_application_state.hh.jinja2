@@ -1,10 +1,10 @@
 #pragma once
 
 #include "parameter_list.hh"
+#include "shared_ptr.hh"
 
 #include <atomic>
 #include <cstdint>
-#include <memory>
 #include <string>
 
 {% for header_include in cpp_includes %}
@@ -103,7 +103,7 @@ struct state
 {
     {%- for asp in application_state_parameters %}
     {%- if asp.parameter.is_atomic == false %}
-    std::shared_ptr<{{ asp.parameter.type }}> {{ asp.parameter.id }};
+    os::shared_ptr<{{ asp.parameter.type }}> {{ asp.parameter.id }};
     {%- else %}
     std::atomic<{{ asp.parameter.type }}> {{ asp.parameter.id }};
     {%- endif %}

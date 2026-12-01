@@ -1,8 +1,9 @@
 #pragma once
 
+#include "debug_assert.hh"
+#include "mutex.hh"
 #include "opportunistic_semaphore.hh"
 #include "os/thread.hh"
-#include "debug_assert.hh"
 
 // TODO: Replace with safe
 #include <algorithm>
@@ -80,7 +81,7 @@ private:
         m_too_early_per_semaphore;
 
 
-    std::mutex m_mutex;
+    os::mutex m_mutex;
 };
 
 class OpportunisticSchedulerThread : public os::OsThread
