@@ -1,5 +1,6 @@
 #include "ota_updater.hh"
 
+#include <fmt/format.h>
 #include <mutex>
 
 OtaUpdater::OtaUpdater(hal::IOtaUpdater& updater, ApplicationState& application_state)
@@ -31,10 +32,10 @@ OtaUpdater::GetInstructions() const
 
     if (const auto ssid = m_updater.GetAccessPointSsid(); !ssid.empty())
     {
-        return std::format("Connect to the Wifi AP {}\nand go to {}", ssid, url);
+        return fmt::format("Connect to the Wifi AP {}\nand go to {}", ssid, url);
     }
 
-    return std::format("Go to {}\nand upload the firmware file", url);
+    return fmt::format("Go to {}\nand upload the firmware file", url);
 }
 
 bool

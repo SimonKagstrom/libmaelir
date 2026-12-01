@@ -2,7 +2,7 @@
 #include "test.hh"
 
 #include <chrono>
-#include <format>
+#include <fmt/format.h>
 #include <string>
 
 using namespace std::string_literals;
@@ -25,7 +25,7 @@ Sentence(std::string_view body)
         checksum ^= static_cast<uint8_t>(c);
     }
 
-    return std::format("${}*{:02X}\r\n", body, checksum);
+    return fmt::format("${}*{:02X}\r\n", body, checksum);
 }
 
 // UTC to seconds since the epoch
@@ -116,11 +116,11 @@ TEST_CASE("the NMEA parser accepts any talker ID")
         CAPTURE(talker);
 
         RequireMunichPosition(parser.PushData(Sentence(
-            std::format("{}GGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,", talker))));
-        RequireMunichPosition(parser.PushData(Sentence(std::format(
+            fmt::format("{}GGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,", talker))));
+        RequireMunichPosition(parser.PushData(Sentence(fmt::format(
             "{}RMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W", talker))));
         REQUIRE(parser.PushData(
-            Sentence(std::format("{}VTG,360.0,T,348.7,M,000.0,N,000.0,K", talker))));
+            Sentence(fmt::format("{}VTG,360.0,T,348.7,M,000.0,N,000.0,K", talker))));
     }
 }
 
@@ -382,7 +382,7 @@ TEST_CASE("the NMEA parser reports the UTC from RMC")
     constexpr auto kUtc = Epoch(2026, 3, 23, 12, 35, 19);
 
     auto Utc = [&parser](std::string_view time, std::string_view date) {
-        auto data = parser.PushData(Sentence(std::format(
+        auto data = parser.PushData(Sentence(fmt::format(
             "GPRMC,{},A,4807.038,N,01131.000,E,022.4,084.4,{},003.1,W,A", time, date)));
 
         // The rest of the sentence is fine, so there is always data

@@ -11,4 +11,6 @@ target_link_libraries(libmaelir_target_unittest
 PUBLIC
     doctest::doctest
     trompeloeil::trompeloeil
+PRIVATE
+    fmt::fmt
 )

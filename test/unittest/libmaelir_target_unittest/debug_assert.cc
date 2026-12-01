@@ -1,6 +1,6 @@
 #include "mock_debug_assert.hh"
 
-#include <format>
+#include <fmt/format.h>
 
 namespace
 {
@@ -31,5 +31,5 @@ maelir::detail::AssertFailed(const char* expr, const char* file, int line)
 
     // Not throwing, since debug_asserts are also used in destructors and noexcept functions.
     // Reported at the location of the assert
-    ADD_FAIL_CHECK_AT(file, line, std::format("debug_assert({}) failed", expr));
+    ADD_FAIL_CHECK_AT(file, line, fmt::format("debug_assert({}) failed", expr));
 }

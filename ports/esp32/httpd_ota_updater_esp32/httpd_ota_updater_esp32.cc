@@ -8,6 +8,7 @@
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <fmt/format.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs_flash.h>
@@ -96,7 +97,7 @@ TargetHttpdOtaUpdater::TargetHttpdOtaUpdater(hal::IDisplay& display,
         uint8_t mac[8] = {};
         if (esp_read_mac(mac, esp_mac_type_t::ESP_MAC_BASE) == ESP_OK)
         {
-            m_wifi_ssid = std::format("{}_{:2x}{:2x}", access_point_name, mac[4], mac[5]);
+            m_wifi_ssid = fmt::format("{}_{:2x}{:2x}", access_point_name, mac[4], mac[5]);
         }
         else
         {
@@ -138,7 +139,7 @@ TargetHttpdOtaUpdater::GetUpdateUrl()
     char buf[32] = {};
     snprintf(buf, sizeof(buf), "" IPSTR, IP2STR(&ip_info.ip));
 
-    return std::format("http://{}", buf);
+    return fmt::format("http://{}", buf);
 }
 
 void

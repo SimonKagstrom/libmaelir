@@ -15,6 +15,14 @@ FetchContent_Declare(
   GIT_SHALLOW    TRUE
 )
 
+# Not 12.2.x, which fails to build for riscv32 (operator~ on the fallback uint128)
+FetchContent_Declare(
+  fmt
+  GIT_REPOSITORY https://github.com/fmtlib/fmt.git
+  GIT_TAG        12.1.0
+  GIT_SHALLOW    TRUE
+)
+
 FetchContent_Declare(
   lvgl
   GIT_REPOSITORY https://github.com/lvgl/lvgl.git
@@ -41,13 +49,26 @@ set(CONFIG_LV_USE_PRIVATE_API OFF)
 set(CONFIG_LV_USE_THORVG ON)
 set(CONFIG_LV_USE_THORVG_INTERNAL ON)
 
-FetchContent_MakeAvailable(etl pngdec lvgl cjson)
+# fmt instead of std::format, which links ~150 KB more of locale and float formatting code
+set(FMT_INSTALL OFF)
+set(FMT_MODULE OFF)
+set(FMT_OS OFF)
+set(FMT_SYSTEM_HEADERS ON)
+
+FetchContent_MakeAvailable(etl fmt pngdec lvgl cjson)
 set(PNGDEC_SRC ${pngdec_SOURCE_DIR}/src)
 
-# Only built when linked, e.g., not for applications without a display
-foreach(lvgl_target lvgl lvgl_thorvg)
-    if(TARGET ${lvgl_target})
-        set_target_properties(${lvgl_target} PROPERTIES EXCLUDE_FROM_ALL ON)
+# Size optimizations, see https://fmt.dev/latest/api/#binary-size-optimization. Not
+# FMT_BUILTIN_TYPES=0, which grows the binary (per-call overhead) and breaks const char* const
+target_compile_definitions(fmt
+PUBLIC
+    FMT_OPTIMIZE_SIZE=2
+)
+
+# Only built when linked, e.g., lvgl not for applications without a display
+foreach(excluded_target fmt fmt-c lvgl lvgl_thorvg)
+    if(TARGET ${excluded_target})
+        set_target_properties(${excluded_target} PROPERTIES EXCLUDE_FROM_ALL ON)
     endif()
 endforeach()
 
