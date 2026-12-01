@@ -2,11 +2,30 @@
 """List the functions with the largest stack frames, from GCC -fstack-usage .su files.
 
 Each .su line is "file:line:column:function<TAB>bytes<TAB>qualifiers", where the
-qualifiers are static, dynamic or dynamic,bounded.
+qualifiers are static, dynamic or dynamic,bounded. Third party code (FetchContent, i.e.,
+in _deps/) is listed separately, so that it doesn't hide the project's own frames.
 """
 
 import argparse
 import pathlib
+
+
+def is_third_party(location):
+    return "/_deps/" in location.split(":", 1)[0]
+
+
+def print_largest(title, frames, instantiations, count):
+    largest = sorted(frames.items(), key=lambda item: item[1][0], reverse=True)
+
+    print(f"Largest stack frames, {title} (of {len(frames)} functions):")
+    for location, (size, qualifiers) in largest[:count]:
+        path, line_number, _column, function = location.split(":", 3)
+        if len(function) > 120:
+            function = function[:117] + "..."
+        instantiation_count = len(instantiations[location])
+        if instantiation_count > 1:
+            function += f" (x{instantiation_count})"
+        print(f"  {size:6}  {qualifiers:15}  {pathlib.Path(path).name}:{line_number}  {function}")
 
 
 def main():
@@ -31,17 +50,11 @@ def main():
             if location not in frames or int(size) > frames[location][0]:
                 frames[location] = (int(size), qualifiers)
 
-    largest = sorted(frames.items(), key=lambda item: item[1][0], reverse=True)
+    own = {location: frame for location, frame in frames.items() if not is_third_party(location)}
+    third_party = {location: frame for location, frame in frames.items() if is_third_party(location)}
 
-    print(f"Largest stack frames (of {len(frames)} functions):")
-    for location, (size, qualifiers) in largest[: args.count]:
-        path, line_number, _column, function = location.split(":", 3)
-        if len(function) > 120:
-            function = function[:117] + "..."
-        count = len(instantiations[location])
-        if count > 1:
-            function += f" (x{count})"
-        print(f"  {size:6}  {qualifiers:15}  {pathlib.Path(path).name}:{line_number}  {function}")
+    print_largest("own code", own, instantiations, args.count)
+    print_largest("third party", third_party, instantiations, args.count)
 
 
 if __name__ == "__main__":

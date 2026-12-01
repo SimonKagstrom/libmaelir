@@ -4,7 +4,8 @@
 #
 # -fstack-usage writes a .su file next to each object, with the frame size of each
 # function. -Wstack-usage warns about frames over the limit, and about unbounded ones
-# (VLAs, alloca). After TARGET is linked, the COUNT largest frames are listed.
+# (VLAs, alloca). After TARGET is linked, the COUNT largest frames are listed, for the
+# project's own code and for third party code (FetchContent) separately.
 #
 #   stack_usage_analysis(radbuzz.elf WARNING_LIMIT 1024 COUNT 5)
 function(stack_usage_analysis TARGET)
