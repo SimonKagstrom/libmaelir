@@ -22,6 +22,7 @@ TEST_CASE("a JSON object is parsed")
     CHECK(json->Get<int64_t>("i") == -2);
     CHECK(json->Get<uint32_t>("u") == 4294967295u);
     CHECK(json->Get<double>("f") == 59.5);
+    CHECK(json->Get<float>("f") == 59.5f);
 
     CHECK(json->Contains("o"));
     CHECK_FALSE(json->Contains("x"));
@@ -51,10 +52,16 @@ TEST_CASE("values of the wrong type read as missing")
 {
     auto json = JsonObject::Parse(R"({"s": 1, "n": null, "f": 1.5, "neg": -1, "big": 4294967296,
                                       "str": "17", "b": true, "a": [], "o": {}, "inf": -1e999,
-                                      "big64": 9223372036854775808, "whole": 1.0})");
+                                      "big64": 9223372036854775808, "whole": 1.0,
+                                      "float_inf": 1e39})");
     REQUIRE(json);
 
     CHECK_FALSE(json->Get<double>("inf"));
+    CHECK_FALSE(json->Get<float>("inf"));
+    CHECK_FALSE(json->Get<float>("str"));
+    // Finite as a double, but not as a float
+    CHECK(json->Get<double>("float_inf") == 1e39);
+    CHECK_FALSE(json->Get<float>("float_inf"));
     CHECK_FALSE(json->Get<int64_t>("big64"));
     // Numbers are doubles, so a whole number with decimals is still an integer
     CHECK(json->Get<int64_t>("whole") == 1);

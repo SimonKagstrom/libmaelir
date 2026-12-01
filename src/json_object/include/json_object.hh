@@ -15,8 +15,8 @@ struct cJSON;
  * A parsed JSON object, where values are type checked when read.
  *
  * A value of another type reads as std::nullopt, like a missing one, without making the rest of
- * the object invalid. Get() is available for std::string (valid UTF-8), int64_t, uint32_t and
- * double (finite). Integers are stored as doubles, so exact up to 2^53.
+ * the object invalid. Get() is available for std::string (valid UTF-8), int64_t, uint32_t, float
+ * and double (finite). Integers are stored as doubles, so exact up to 2^53.
  */
 class JsonObject
 {

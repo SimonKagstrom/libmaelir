@@ -151,6 +151,17 @@ JsonObject::Get(std::string_view key) const
     {
         return GetNumber(item);
     }
+    else if constexpr (std::is_same_v<T, float>)
+    {
+        // Also finite as a float, i.e., not e.g., 1e39
+        const auto value = GetNumber(item).transform([](auto v) { return static_cast<float>(v); });
+        if (!value || !std::isfinite(*value))
+        {
+            return std::nullopt;
+        }
+
+        return value;
+    }
     else
     {
         static_assert(std::is_integral_v<T>);
@@ -208,4 +219,5 @@ JsonObject::Find(std::string_view key) const
 template std::optional<std::string> JsonObject::Get(std::string_view) const;
 template std::optional<int64_t> JsonObject::Get(std::string_view) const;
 template std::optional<uint32_t> JsonObject::Get(std::string_view) const;
+template std::optional<float> JsonObject::Get(std::string_view) const;
 template std::optional<double> JsonObject::Get(std::string_view) const;
