@@ -22,22 +22,44 @@ FetchContent_Declare(
   GIT_SHALLOW    TRUE
 )
 
-# "The DOWNLOAD_EXTRACT_TIMESTAMP option was not given and policy..."
-cmake_policy(SET CMP0135 NEW)
-
-# SYSTEM, to silence warnings from its headers. 3.12.0 uses std::is_trivial, which GCC 15 warns
-# about since it's deprecated in C++26 (fixed upstream, but not yet in a release)
-FetchContent_Declare(json
-    SYSTEM
-    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+# Its CMakeLists.txt needs CMake < 4, so only populated (no such subdirectory). The target is
+# defined below
+FetchContent_Declare(
+  cjson
+  GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+  GIT_TAG        v1.7.19
+  GIT_SHALLOW    TRUE
+  SOURCE_SUBDIR  none
 )
 
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CONFIG_LV_BUILD_DEMOS OFF)
 set(CONFIG_LV_BUILD_EXAMPLES OFF)
 
-FetchContent_MakeAvailable(etl pngdec lvgl json)
+FetchContent_MakeAvailable(etl pngdec lvgl cjson)
 set(PNGDEC_SRC ${pngdec_SOURCE_DIR}/src)
+
+# Built here also for ESP-IDF (instead of its cjson component), for the same nesting limit and
+# stack usage reports everywhere. The parser recurses per level, so keep the stack bounded
+add_library(cjson STATIC EXCLUDE_FROM_ALL
+    ${cjson_SOURCE_DIR}/cJSON.c
+)
+
+target_include_directories(cjson SYSTEM
+PUBLIC
+    ${cjson_SOURCE_DIR}
+)
+
+target_compile_definitions(cjson
+PUBLIC
+    CJSON_NESTING_LIMIT=8
+)
+
+# Third party, e.g., sprintf deprecation warnings on macOS
+target_compile_options(cjson
+PRIVATE
+    -w
+)
 
 if ("${IDF_TARGET}" STREQUAL "")
     # Build as shared for host, since this otherwise conflicts with libz

@@ -121,9 +121,9 @@ TEST_CASE("gadgetbridge lines are parsed into json")
         THEN("it's parsed, including JavaScript escapes")
         {
             REQUIRE(json);
-            CHECK((*json)["t"] == "notify");
-            CHECK((*json)["id"] == 1);
-            CHECK((*json)["body"] == "Hall\u00e5");
+            CHECK(json->Get<std::string>("t") == "notify");
+            CHECK(json->Get<int64_t>("id") == 1);
+            CHECK(json->Get<std::string>("body") == "Hall\u00e5");
         }
     }
 
@@ -135,12 +135,12 @@ TEST_CASE("gadgetbridge lines are parsed into json")
         THEN("it's parsed correctly")
         {
             REQUIRE(json);
-            CHECK((*json)["t"] == "nav");
-            CHECK((*json)["instr"] == "towards Olsmässgatan");
+            CHECK(json->Get<std::string>("t") == "nav");
+            CHECK(json->Get<std::string>("instr") == "towards Olsmässgatan");
             // Non-breaking space
-            CHECK((*json)["distance"] == "0 m");
-            CHECK((*json)["action"] == "continue");
-            CHECK((*json)["eta"] == "13:38");
+            CHECK(json->Get<std::string>("distance") == "0 m");
+            CHECK(json->Get<std::string>("action") == "continue");
+            CHECK(json->Get<std::string>("eta") == "13:38");
         }
     }
 
@@ -316,8 +316,8 @@ TEST_CASE("gadgetbridge distances are converted to meters")
         THEN("the distance is converted after parsing")
         {
             REQUIRE(json);
-            CHECK(GadgetBridgeProtocol::DistanceToMeters((*json)["distance"].get<std::string>()) ==
-                  1200);
+            CHECK(GadgetBridgeProtocol::DistanceToMeters(
+                      json->Get<std::string>("distance").value_or("")) == 1200);
         }
     }
 
@@ -404,7 +404,7 @@ TEST_CASE_FIXTURE(Fixture, "GPS status requests from Gadgetbridge are replied to
     DoRunLoop();
 
     auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
-    REQUIRE(srv.notified[tx[0]] == "{\"status\":false,\"t\":\"gps_power\"}\r\n");
+    REQUIRE(srv.notified[tx[0]] == "{\"t\":\"gps_power\",\"status\":false}\r\n");
 }
 
 TEST_CASE_FIXTURE(Fixture, "call events from Gadgetbridge are forwarded")
@@ -711,7 +711,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
             THEN("only the latest value is sent")
             {
-                CHECK(srv.notified[tx[0]] == "{\"bat\":75,\"t\":\"status\"}\r\n");
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
             }
         }
     }
@@ -723,7 +723,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         THEN("the state of charge is sent, also when not yet known")
         {
-            CHECK(srv.notified[tx[0]] == "{\"bat\":0,\"t\":\"status\"}\r\n");
+            CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":0}\r\n");
         }
 
         srv.notified[tx[0]].clear();
@@ -735,7 +735,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
             THEN("it's sent as a number, like the Bangle.js does")
             {
-                REQUIRE(srv.notified[tx[0]] == "{\"bat\":75,\"t\":\"status\"}\r\n");
+                REQUIRE(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
             }
 
             AND_WHEN("it's set to the same value again")
@@ -758,7 +758,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
                 THEN("the new value is sent")
                 {
-                    CHECK(srv.notified[tx[0]] == "{\"bat\":74,\"t\":\"status\"}\r\n");
+                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":74}\r\n");
                 }
             }
 
@@ -778,7 +778,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
                 THEN("it's sent again on the connect")
                 {
-                    CHECK(srv.notified[tx[0]] == "{\"bat\":75,\"t\":\"status\"}\r\n");
+                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
                 }
             }
         }
@@ -794,9 +794,9 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
             THEN("all are sent, in order")
             {
-                CHECK(srv.notified[tx[0]] == "{\"bat\":100,\"t\":\"status\"}\r\n"
-                                             "{\"bat\":1,\"t\":\"status\"}\r\n"
-                                             "{\"bat\":0,\"t\":\"status\"}\r\n");
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":100}\r\n"
+                                             "{\"t\":\"status\",\"bat\":1}\r\n"
+                                             "{\"t\":\"status\",\"bat\":0}\r\n");
             }
         }
     }
@@ -856,7 +856,7 @@ TEST_CASE_FIXTURE(Fixture, "message dismissals are sent to Gadgetbridge")
         THEN("it's dismissed on the phone as well")
         {
             REQUIRE(srv.notified[tx[0]] ==
-                    "{\"id\":1790422616,\"n\":\"DISMISS\",\"t\":\"notify\"}\r\n");
+                    "{\"t\":\"notify\",\"id\":1790422616,\"n\":\"DISMISS\"}\r\n");
         }
     }
 
@@ -867,7 +867,7 @@ TEST_CASE_FIXTURE(Fixture, "message dismissals are sent to Gadgetbridge")
 
         THEN("the id is sent back as negative")
         {
-            REQUIRE(srv.notified[tx[0]] == "{\"id\":-2,\"n\":\"DISMISS\",\"t\":\"notify\"}\r\n");
+            REQUIRE(srv.notified[tx[0]] == "{\"t\":\"notify\",\"id\":-2,\"n\":\"DISMISS\"}\r\n");
         }
     }
 }
@@ -884,7 +884,7 @@ TEST_CASE_FIXTURE(Fixture, "call control is sent to Gadgetbridge")
 
         THEN("accept is sent")
         {
-            REQUIRE(srv.notified[tx[0]] == "{\"n\":\"accept\",\"t\":\"call\"}\r\n");
+            REQUIRE(srv.notified[tx[0]] == "{\"t\":\"call\",\"n\":\"accept\"}\r\n");
         }
     }
 
@@ -895,7 +895,7 @@ TEST_CASE_FIXTURE(Fixture, "call control is sent to Gadgetbridge")
 
         THEN("reject is sent")
         {
-            REQUIRE(srv.notified[tx[0]] == "{\"n\":\"reject\",\"t\":\"call\"}\r\n");
+            REQUIRE(srv.notified[tx[0]] == "{\"t\":\"call\",\"n\":\"reject\"}\r\n");
         }
     }
 
@@ -906,7 +906,7 @@ TEST_CASE_FIXTURE(Fixture, "call control is sent to Gadgetbridge")
 
         THEN("end is sent")
         {
-            REQUIRE(srv.notified[tx[0]] == "{\"n\":\"end\",\"t\":\"call\"}\r\n");
+            REQUIRE(srv.notified[tx[0]] == "{\"t\":\"call\",\"n\":\"end\"}\r\n");
         }
     }
 }

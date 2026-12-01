@@ -44,6 +44,7 @@ add_executable(unittest_libmaelir
     test_clock_handler.cc
     test_filesystem.cc
     test_gadget_bridge.cc
+    test_json_object.cc
     test_nmea_parser.cc
     test_opportunistic_scheduler.cc
     test_painter.cc
@@ -62,6 +63,7 @@ target_link_libraries(unittest_libmaelir
     doctest::doctest
     gadget_bridge
     job_pool_thread
+    json_object
     lamp_state_machine_base
     mock_filesystem
     nmea_parser

@@ -1,13 +1,14 @@
 #pragma once
 
 #include "application_state.hh"
+#include "json_object.hh"
 #include "messages.hh"
 #include "post_office.hh"
 #include "timer_manager.hh"
 
 #include <functional>
-#include <nlohmann/json.hpp>
 #include <optional>
+#include <string>
 #include <string_view>
 
 class GadgetBridgeProtocol
@@ -26,8 +27,8 @@ public:
 
     void Poll();
 
-    // Parse a GB({...}) line into json, or nullopt if it's not a (valid) GB message
-    static std::optional<nlohmann::json> ParseLine(std::string_view line);
+    // Parse a GB({...}) line, or nullopt if it's not a (valid) GB message
+    static std::optional<JsonObject> ParseLine(std::string_view line);
 
     // Parse the time line Gadgetbridge sends on connect, e.g.,
     // "\x10setTime(1729771234);E.setTimeZone(2.0);...", or nullopt if it's not one
@@ -42,12 +43,12 @@ public:
     static uint32_t RoundDistance(uint32_t meters);
 
 private:
-    void HandleNavigationEvent(const nlohmann::json& json);
-    void HandleCallEvent(const nlohmann::json& json);
-    void HandleNotification(const nlohmann::json& json);
-    void HandleNotificationRemoval(const nlohmann::json& json);
+    void HandleNavigationEvent(const JsonObject& json);
+    void HandleCallEvent(const JsonObject& json);
+    void HandleNotification(const JsonObject& json);
+    void HandleNotificationRemoval(const JsonObject& json);
     void SendCallControl(std::string_view command);
-    void Send(const nlohmann::json& json);
+    void Send(std::string json);
 
     std::function<void(std::string_view)> m_sender {[](auto) {}};
 

@@ -1,5 +1,7 @@
 #include "gadget_bridge_protocol.hh"
 
+#include "json_writer.hh"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -191,24 +193,18 @@ HoursToMinutes(std::string_view hours)
     return static_cast<int16_t>(minutes);
 }
 
-// A string field, or empty if missing or of another type (no exceptions on target)
+// A string field, or empty if missing or of another type
 std::string
-GetString(const nlohmann::json& json, const char* key)
+GetString(const JsonObject& json, std::string_view key)
 {
-    return json.contains(key) && json.at(key).is_string() ? json.at(key).get<std::string>()
-                                                          : std::string();
+    return json.Get<std::string>(key).value_or("");
 }
 
 // The notification id (a Java int, so possibly negative), or nullopt if missing
 std::optional<uint32_t>
-GetNotificationId(const nlohmann::json& json)
+GetNotificationId(const JsonObject& json)
 {
-    if (!json.contains("id") || !json.at("id").is_number_integer())
-    {
-        return std::nullopt;
-    }
-
-    return static_cast<uint32_t>(json.at("id").get<int64_t>());
+    return json.Get<int64_t>("id").transform([](auto id) { return static_cast<uint32_t>(id); });
 }
 
 } // namespace
@@ -233,7 +229,7 @@ void
 GadgetBridgeProtocol::SendCallControl(std::string_view command)
 {
     // Gadgetbridge maps "n" (case insensitive) to GBDeviceEventCallControl.Event
-    Send({{"t", "call"}, {"n", command}});
+    Send(JsonWriter().Add("t", "call").Add("n", command).ToString());
 }
 
 void
@@ -245,7 +241,8 @@ GadgetBridgeProtocol::Poll()
     co.OnNewValue<AS::bluetooth_connected>([this, &co](auto connected) {
           if (connected)
           {
-              Send({{"t", "status"}, {"bat", co.Get<AS::battery_soc>()}});
+              Send(
+                  JsonWriter().Add("t", "status").Add("bat", co.Get<AS::battery_soc>()).ToString());
           }
           else
           {
@@ -256,7 +253,7 @@ GadgetBridgeProtocol::Poll()
       }).OnNewValue<AS::battery_soc>([this, &co](auto soc) {
         if (co.Get<AS::bluetooth_connected>())
         {
-            Send({{"t", "status"}, {"bat", soc}});
+            Send(JsonWriter().Add("t", "status").Add("bat", soc).ToString());
         }
     });
 
@@ -273,11 +270,15 @@ GadgetBridgeProtocol::Poll()
         })
         .On<MSG::user_dismissed_message>([this](auto msg) {
             // Back to a Java int, which Gadgetbridge maps to its notification
-            Send({{"t", "notify"}, {"id", static_cast<int32_t>(msg->id)}, {"n", "DISMISS"}});
+            Send(JsonWriter()
+                     .Add("t", "notify")
+                     .Add("id", static_cast<int32_t>(msg->id))
+                     .Add("n", "DISMISS")
+                     .ToString());
         });
 }
 
-std::optional<nlohmann::json>
+std::optional<JsonObject>
 GadgetBridgeProtocol::ParseLine(std::string_view line)
 {
     line = Trim(line);
@@ -289,14 +290,7 @@ GadgetBridgeProtocol::ParseLine(std::string_view line)
     line.remove_prefix(kPrefix.size());
     line.remove_suffix(kSuffix.size());
 
-    // No exceptions on target, so use the non-throwing parser
-    auto json = nlohmann::json::parse(JsToJson(line), nullptr, false);
-    if (json.is_discarded())
-    {
-        return std::nullopt;
-    }
-
-    return json;
+    return JsonObject::Parse(JsToJson(line));
 }
 
 std::optional<MSG::network_time>
@@ -441,12 +435,12 @@ GadgetBridgeProtocol::SetSender(std::function<void(std::string_view)> sender)
 }
 
 void
-GadgetBridgeProtocol::Send(const nlohmann::json& json)
+GadgetBridgeProtocol::Send(std::string json)
 {
     // Like the Bangle.js (Espruino println), send one JSON object per line. Gadgetbridge
     // unconditionally strips the character before the \n, so \r\n is required.
-    auto str = json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\r\n";
-    m_sender(str);
+    json += "\r\n";
+    m_sender(json);
 }
 
 void
@@ -471,13 +465,7 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
         return;
     }
 
-    // Type
-    if (!json->contains("t"))
-    {
-        return;
-    }
-
-    const auto& type = json->at("t");
+    const auto type = GetString(*json, "t");
     if (type == "nav")
     {
         HandleNavigationEvent(*json);
@@ -497,13 +485,15 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
     else if (type == "is_gps_active")
     {
         // Has GPS
-        Send({{"t", "gps_power"},
-              {"status", m_state.Get<AS::gps_status>() == GpsStatus::kPositionValid}});
+        Send(JsonWriter()
+                 .Add("t", "gps_power")
+                 .Add("status", m_state.Get<AS::gps_status>() == GpsStatus::kPositionValid)
+                 .ToString());
     }
 }
 
 void
-GadgetBridgeProtocol::HandleCallEvent(const nlohmann::json& json)
+GadgetBridgeProtocol::HandleCallEvent(const JsonObject& json)
 {
     /*
      * The cmd is the CallSpec command, so something like
@@ -515,11 +505,6 @@ GadgetBridgeProtocol::HandleCallEvent(const nlohmann::json& json)
      *
      * cmd can also be "accept", "reject" or "undefined".
      */
-    if (!json.contains("cmd") || !json.at("cmd").is_string())
-    {
-        return;
-    }
-
     const auto cmd = GetString(json, "cmd");
 
     if (cmd == "incoming")
@@ -547,7 +532,7 @@ GadgetBridgeProtocol::HandleCallEvent(const nlohmann::json& json)
 }
 
 void
-GadgetBridgeProtocol::HandleNavigationEvent(const nlohmann::json& json)
+GadgetBridgeProtocol::HandleNavigationEvent(const JsonObject& json)
 {
     /*
      * Something like
@@ -560,7 +545,7 @@ GadgetBridgeProtocol::HandleNavigationEvent(const nlohmann::json& json)
      */
 
     // Navigation cancelled immediately
-    if (!json.contains("action"))
+    if (!json.Contains("action"))
     {
         m_navigation_active_timer = nullptr;
         m_state.Set<AS::navigation::active>(false);
@@ -590,7 +575,7 @@ GadgetBridgeProtocol::HandleNavigationEvent(const nlohmann::json& json)
 }
 
 void
-GadgetBridgeProtocol::HandleNotification(const nlohmann::json& json)
+GadgetBridgeProtocol::HandleNotification(const JsonObject& json)
 {
     /*
      * Something like (the text is cut by Gadgetbridge)
@@ -624,7 +609,7 @@ GadgetBridgeProtocol::HandleNotification(const nlohmann::json& json)
 }
 
 void
-GadgetBridgeProtocol::HandleNotificationRemoval(const nlohmann::json& json)
+GadgetBridgeProtocol::HandleNotificationRemoval(const JsonObject& json)
 {
     // Dismissed on the phone: {"t":"notify-","id":1790422616}
     if (const auto id = GetNotificationId(json))

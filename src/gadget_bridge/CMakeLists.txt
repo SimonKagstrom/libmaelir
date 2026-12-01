@@ -15,7 +15,7 @@ PUBLIC
     job_pool_thread
     libmaelir_interface
     # An alias to the application's messages, which must include GadgetBridgeMessages
+    json_object
     messages
-    nlohmann_json::nlohmann_json
     post_office
 )
