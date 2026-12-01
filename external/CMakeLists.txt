@@ -21,6 +21,10 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/fmtlib/fmt.git
   GIT_TAG        12.1.0
   GIT_SHALLOW    TRUE
+  # Removes the (unused) locale digit grouping code, which has a 2 KB stack frame
+  PATCH_COMMAND  ${CMAKE_COMMAND}
+                 -DPATCH=${CMAKE_CURRENT_LIST_DIR}/patches/fmt_no_locale_float_grouping.patch
+                 -P ${CMAKE_CURRENT_LIST_DIR}/patches/apply_patch.cmake
 )
 
 FetchContent_Declare(

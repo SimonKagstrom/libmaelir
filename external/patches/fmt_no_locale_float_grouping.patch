@@ -1,0 +1,14 @@
+diff --git a/include/fmt/format.h b/include/fmt/format.h
+index 4a65300..78fb9f8 100644
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -2604,7 +2604,8 @@ template <typename Char, typename OutputIt, typename DecimalFP>
+ FMT_CONSTEXPR20 auto write_float(OutputIt out, const DecimalFP& f,
+                                  const format_specs& specs, sign s,
+                                  int exp_upper, locale_ref loc) -> OutputIt {
+-  if (is_constant_evaluated()) {
++  // Without locale support, no grouping (like for integers)
++  if (is_constant_evaluated() || !FMT_USE_LOCALE) {
+     return do_write_float<Char, fallback_digit_grouping<Char>>(out, f, specs, s,
+                                                                exp_upper, loc);
+   } else {
