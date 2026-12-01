@@ -34,15 +34,25 @@ public:
     template <typename T>
     std::optional<T> Get(std::string_view key) const;
 
-    /** The objects of an array value. Other elements are left out, as is a non-array value */
-    std::vector<JsonObject> GetObjects(std::string_view key) const;
+    /**
+     * The objects of an array value. Other elements are left out, as is a non-array value.
+     *
+     * These refer into this object, so are valid only as long as the parsed object is.
+     */
+    std::vector<JsonObject> GetObjects(std::string_view key) const&;
+    std::vector<JsonObject> GetObjects(std::string_view key) const&& = delete;
 
 private:
-    JsonObject(std::shared_ptr<const cJSON> root, const cJSON* object);
+    struct Deleter
+    {
+        void operator()(cJSON* json) const;
+    };
+
+    JsonObject(std::unique_ptr<cJSON, Deleter> root, const cJSON* object);
 
     const cJSON* Find(std::string_view key) const;
 
-    // The whole parsed document, shared with the objects from GetObjects()
-    std::shared_ptr<const cJSON> m_root;
+    // The whole parsed document for the object from Parse(), empty for those from GetObjects()
+    std::unique_ptr<cJSON, Deleter> m_root;
     const cJSON* m_object;
 };

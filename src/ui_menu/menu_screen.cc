@@ -485,24 +485,23 @@ MenuScreen::Page::AddRollerEntry(const char* text,
     {
         // The roller doesn't send VALUE_CHANGED while scrolling, and silently reverts to the
         // original value when leaving it without selecting. So check after each of these
-        auto last = std::make_shared<int>(selected_index);
-        for (auto event : {LV_EVENT_KEY,
-                           LV_EVENT_ROTARY,
-                           LV_EVENT_FOCUSED,
-                           LV_EVENT_DEFOCUSED,
-                           LV_EVENT_VALUE_CHANGED})
-        {
-            LvEventListener::Create(roller, event, [on_change, last](lv_event_t* e) {
+        LvEventListener::Create(
+            roller,
+            {LV_EVENT_KEY,
+             LV_EVENT_ROTARY,
+             LV_EVENT_FOCUSED,
+             LV_EVENT_DEFOCUSED,
+             LV_EVENT_VALUE_CHANGED},
+            [on_change, last = selected_index](lv_event_t* e) mutable {
                 auto roller = static_cast<lv_obj_t*>(lv_event_get_target(e));
                 auto selected = static_cast<int>(lv_roller_get_selected(roller));
 
-                if (selected != *last)
+                if (selected != last)
                 {
-                    *last = selected;
+                    last = selected;
                     on_change(selected);
                 }
             });
-        }
     }
 }
 

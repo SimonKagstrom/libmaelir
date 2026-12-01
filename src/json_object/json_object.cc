@@ -92,7 +92,13 @@ GetNumber(const cJSON* item)
 
 } // namespace
 
-JsonObject::JsonObject(std::shared_ptr<const cJSON> root, const cJSON* object)
+void
+JsonObject::Deleter::operator()(cJSON* json) const
+{
+    cJSON_Delete(json);
+}
+
+JsonObject::JsonObject(std::unique_ptr<cJSON, Deleter> root, const cJSON* object)
     : m_root(std::move(root))
     , m_object(object)
 {
@@ -108,8 +114,7 @@ JsonObject::Parse(std::string_view text)
         return std::nullopt;
     }
 
-    auto owner = std::shared_ptr<const cJSON>(
-        root, [](const cJSON* json) { cJSON_Delete(const_cast<cJSON*>(json)); });
+    auto owner = std::unique_ptr<cJSON, Deleter>(root);
 
     // Only whitespace after the object
     if (!cJSON_IsObject(root) || !std::ranges::all_of(text.substr(end - text.data()), IsJsonSpace))
@@ -180,7 +185,7 @@ JsonObject::Get(std::string_view key) const
 }
 
 std::vector<JsonObject>
-JsonObject::GetObjects(std::string_view key) const
+JsonObject::GetObjects(std::string_view key) const&
 {
     std::vector<JsonObject> out;
 
@@ -194,7 +199,7 @@ JsonObject::GetObjects(std::string_view key) const
     {
         if (cJSON_IsObject(element))
         {
-            out.push_back(JsonObject(m_root, element));
+            out.push_back(JsonObject(nullptr, element));
         }
     }
 
