@@ -15,7 +15,8 @@ FetchContent_Declare(
   GIT_SHALLOW    TRUE
 )
 
-# Not 12.2.x, which fails to build for riscv32 (operator~ on the fallback uint128)
+# Not 12.2.x, which fails to build for riscv32 (operator~ on the fallback uint128). Both
+# that and the patch are fixed in fmt master, so bump and drop the patch after 12.2.x
 FetchContent_Declare(
   fmt
   GIT_REPOSITORY https://github.com/fmtlib/fmt.git
