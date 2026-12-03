@@ -3,8 +3,10 @@
 
 add_subdirectory(../.. libmaelir)
 
+add_subdirectory(gpio_zephyr)
 add_subdirectory(libmaelir_target_zephyr)
 add_subdirectory(os)
+add_subdirectory(uart_zephyr)
 
 add_library(libmaelir_target ALIAS libmaelir_target_zephyr)
 add_library(os_implementation ALIAS os_zephyr)
