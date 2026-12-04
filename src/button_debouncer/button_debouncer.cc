@@ -25,7 +25,7 @@ ButtonDebouncer::Button::Button(ButtonDebouncer& parent, std::unique_ptr<hal::IG
 {
     m_interrupt_listener = m_button_gpio->AttachIrqListener([this](bool state [[maybe_unused]]) {
         m_interrupt = true;
-        m_parent.Awake();
+        m_parent.AwakeFromIsr();
     });
 }
 
