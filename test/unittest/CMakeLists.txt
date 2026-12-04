@@ -48,6 +48,7 @@ add_executable(unittest_libmaelir
     test_nmea_parser.cc
     test_opportunistic_scheduler.cc
     test_painter.cc
+    test_power_lock.cc
     test_job_pool_thread.cc
     test_listener_cookie.cc
     test_shared_ptr.cc
