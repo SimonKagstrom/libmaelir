@@ -4,6 +4,8 @@ project (maelir_unittest LANGUAGES CXX C ASM)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 23)
 
+add_compile_options(-Wall)
+
 # Enable sanitizers in debug builds
 add_compile_options(-fsanitize=address,undefined -g)
 add_link_options(-fsanitize=address,undefined -g)

@@ -88,7 +88,7 @@ ZoomedBlit(
     // height and width are unused
     auto [_0, _1, from_y, from_x, row_length] = Prepare(image.Width(), image.Height(), to);
 
-    for (auto y = 0; y < image.Height(); y += factor)
+    for (auto y = 0u; y < image.Height(); y += factor)
     {
         uint32_t dst_y = to.y + y / factor;
 
@@ -97,7 +97,7 @@ ZoomedBlit(
             continue;
         }
 
-        for (auto x = 0; x < row_length * factor; x += factor)
+        for (auto x = 0u; x < row_length * factor; x += factor)
         {
             uint32_t dst_x = to.x + x / factor;
             uint32_t src_x = from_x + x;
