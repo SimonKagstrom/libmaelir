@@ -33,16 +33,21 @@ function(convert_font BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
         --force-fast-kern-format
     )
 
+    # The header is static, so write it at configure time (only touched when changed)
+    file(CONFIGURE OUTPUT ${out_h} CONTENT
+"#pragma once
+#include \"lvgl.h\"
+constexpr auto kPixelSize_${BASE_NAME} = ${SIZE_PIXELS};
+extern const lv_font_t ${BASE_NAME};
+")
+
+    # VERBATIM, so that ranges like 0xB7=>0x22C5 (glyph remapping) are not shell-interpreted
     add_custom_command(
-        OUTPUT ${out_c} ${out_h}
+        OUTPUT ${out_c}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${OUTPUT_DIR}
         COMMAND ${FONT_CONV_CMD}
-
-        COMMAND ${CMAKE_COMMAND} -E echo '\#pragma once' > ${out_h}
-        COMMAND ${CMAKE_COMMAND} -E echo '\#include \"lvgl.h\"' >> ${out_h}
-        COMMAND ${CMAKE_COMMAND} -E echo 'constexpr auto kPixelSize_${BASE_NAME} = ${SIZE_PIXELS}\;' >> ${out_h}
-        COMMAND ${CMAKE_COMMAND} -E echo 'extern const lv_font_t ${BASE_NAME}\;' >> ${out_h}
         DEPENDS ${TTF}
+        VERBATIM
     )
 
 
