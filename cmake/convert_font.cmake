@@ -1,7 +1,17 @@
 # Find the lv_font_conv executable
 find_program(LV_FONT_CONV_EXECUTABLE NAMES lv_font_conv REQUIRED)
 
+# Anti-aliased, with 4 bits per pixel
 function(convert_font BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
+    convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 4 "${RANGE}" "${EXTRA_SYMBOLS}")
+endfunction()
+
+# Without anti-aliasing, e.g., for displays with few colors
+function(convert_font_1bit BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
+    convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 1 "${RANGE}" "${EXTRA_SYMBOLS}")
+endfunction()
+
+function(convert_font_with_bpp BASE_NAME TTF SIZE_PIXELS BPP RANGE EXTRA_SYMBOLS)
     set(DEST_LIBRARY ${BASE_NAME}_library)
     set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/)
     set(out_c ${OUTPUT_DIR}/${BASE_NAME}.c)
@@ -11,7 +21,7 @@ function(convert_font BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
         ${LV_FONT_CONV_EXECUTABLE}
         --no-compress
         --no-prefilter
-        --bpp 4
+        --bpp ${BPP}
         --size ${SIZE_PIXELS}
     )
 
