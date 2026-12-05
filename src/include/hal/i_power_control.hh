@@ -25,9 +25,7 @@ public:
  */
 template <typename T>
     requires(std::is_abstract_v<T> && !std::is_base_of_v<IPowerControl, T>)
-class WithPowerControl
-    : public T
-    , public IPowerControl
+class WithPowerControl : public T, public IPowerControl
 {
 };
 
