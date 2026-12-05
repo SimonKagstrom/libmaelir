@@ -23,7 +23,6 @@ ClockHandler::OnActivation()
             m_state.Get<AS::gps_utc>() == 0)
         {
             SetTime(time->utc);
-            // Not exact (the job pool wakes up irregularly), but good enough for showing minutes
             StartTimerTick();
         }
     });
@@ -46,15 +45,20 @@ ClockHandler::SetTime(uint32_t utc)
     m_state.Set<AS::clock>(m_utc);
 }
 
+milliseconds
+ClockHandler::TimeToNextMinute() const
+{
+    return seconds(60 - m_utc % 60) - m_sub_second;
+}
+
 void
 ClockHandler::StartTimerTick()
 {
-    m_tick_timer = StartTimer(1s, [this]() {
+    m_tick_timer = StartTimer(TimeToNextMinute(), [this]() {
         Tick();
-        return 1s;
+        return TimeToNextMinute();
     });
 }
-
 
 void
 ClockHandler::Tick()

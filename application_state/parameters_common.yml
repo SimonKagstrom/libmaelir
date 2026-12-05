@@ -22,7 +22,7 @@ parameters:
   ota_update_active:
     type: bool
 
-  # Seconds since the epoch
+  # Seconds since the epoch. Updated once a minute, and when a time is received
   clock:
     type: uint32_t
 

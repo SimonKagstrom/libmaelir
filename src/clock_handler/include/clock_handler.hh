@@ -8,8 +8,8 @@
 #include <memory>
 
 /**
- * Keeps AS::clock (UTC, seconds since the epoch) ticking once a second. AS::clock stays 0 until
- * a time has been received.
+ * Keeps AS::clock (UTC, seconds since the epoch) updated at each minute boundary, and when a
+ * time is received. AS::clock stays 0 until a time has been received.
  *
  * The time comes from AS::gps_utc and the network time messages. While there is a fix, the
  * clock follows AS::gps_utc (updated every second), and the network time only sets the
@@ -27,6 +27,8 @@ private:
     void StartTimerTick();
 
     void SetTime(uint32_t utc);
+
+    milliseconds TimeToNextMinute() const;
 
     // Advance the clock by the time passed since the last update
     void Tick();

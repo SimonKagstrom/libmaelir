@@ -6,7 +6,14 @@
 namespace
 {
 
+// 34 seconds into a minute
 constexpr uint32_t kTime = 1729771234;
+
+constexpr uint32_t
+Minute(uint32_t utc)
+{
+    return utc - utc % 60;
+}
 
 class Fixture : public ThreadFixture
 {
@@ -68,22 +75,34 @@ TEST_CASE_FIXTURE(Fixture, "the clock follows the network time")
             CHECK(state.Get<AS::timezone>() == 120);
         }
 
-        AND_WHEN("almost a second passes")
+        AND_WHEN("the minute is almost complete")
         {
-            AdvanceTimeAndRunLoop(999ms);
+            AdvanceTimeAndRunLoop(25999ms);
 
             THEN("the clock is unchanged")
             {
                 CHECK(state.Get<AS::clock>() == kTime);
             }
 
-            AND_WHEN("the second is complete")
+            AND_WHEN("the minute is complete")
             {
                 AdvanceTimeAndRunLoop(1ms);
 
                 THEN("the clock ticks")
                 {
-                    CHECK(state.Get<AS::clock>() == kTime + 1);
+                    CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
+                }
+
+                AND_WHEN("another minute passes")
+                {
+                    AdvanceTimeAndRunLoop(59999ms);
+                    CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
+                    AdvanceTimeAndRunLoop(1ms);
+
+                    THEN("the clock ticks again")
+                    {
+                        CHECK(state.Get<AS::clock>() == Minute(kTime) + 120);
+                    }
                 }
             }
         }
@@ -94,55 +113,49 @@ TEST_CASE_FIXTURE(Fixture, "the clock follows the network time")
 
             THEN("the clock has not drifted")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 3600);
+                CHECK(state.Get<AS::clock>() == Minute(kTime + 3600));
             }
         }
 
         AND_WHEN("time passes in uneven steps")
         {
-            for (auto i = 0; i < 10; i++)
+            for (auto i = 0; i < 80; i++)
             {
                 AdvanceTimeAndRunLoop(350ms);
             }
 
-            THEN("only whole seconds are counted, without losing the rest")
+            THEN("the minute boundary is crossed at the right time")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 3);
-
-                AdvanceTimeAndRunLoop(500ms);
-                CHECK(state.Get<AS::clock>() == kTime + 4);
+                // 28 seconds passed
+                CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
             }
         }
 
         AND_WHEN("the clock thread runs late")
         {
             // E.g., a busy job pool. Only the time stamps matter
-            AdvanceTime(2500ms);
+            AdvanceTime(28500ms);
             RunLoopWhileReady();
 
             THEN("the clock catches up")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 2);
+                CHECK(state.Get<AS::clock>() == kTime + 28);
             }
 
-        }
-
-        AND_WHEN("the clock thread runs late several times")
-        {
-            AdvanceTime(1500ms);
-            RunLoopWhileReady();
-            AdvanceTime(1500ms);
-            RunLoopWhileReady();
-
-            THEN("the parts of seconds left over aren't lost")
+            AND_THEN("the next tick is at the minute boundary, without losing parts of seconds")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 3);
+                // 2.5 seconds into the minute
+                AdvanceTimeAndRunLoop(57499ms);
+                CHECK(state.Get<AS::clock>() == kTime + 28);
+                AdvanceTimeAndRunLoop(1ms);
+                CHECK(state.Get<AS::clock>() == Minute(kTime) + 120);
             }
         }
 
         AND_WHEN("a new, earlier, time without a timezone is received in the middle of a second")
         {
             AdvanceTimeAndRunLoop(500ms);
+            // 40 seconds into a minute
             SendTime(1000);
 
             THEN("the clock is set back, but the timezone is kept")
@@ -151,12 +164,12 @@ TEST_CASE_FIXTURE(Fixture, "the clock follows the network time")
                 CHECK(state.Get<AS::timezone>() == 120);
             }
 
-            AND_THEN("the clock ticks a second after the new time, not at the old second")
+            AND_THEN("the clock ticks at the minute boundary of the new time")
             {
-                AdvanceTimeAndRunLoop(999ms);
+                AdvanceTimeAndRunLoop(19999ms);
                 CHECK(state.Get<AS::clock>() == 1000);
                 AdvanceTimeAndRunLoop(1ms);
-                CHECK(state.Get<AS::clock>() == 1001);
+                CHECK(state.Get<AS::clock>() == 1020);
             }
         }
 
@@ -186,12 +199,12 @@ TEST_CASE_FIXTURE(Fixture, "the clock follows the GPS time")
             CHECK(state.Get<AS::clock>() == kTime);
         }
 
-        AND_THEN("the clock ticks a second after the GPS time, not at the old second")
+        AND_THEN("the clock ticks at the minute boundary of the GPS time")
         {
-            AdvanceTimeAndRunLoop(999ms);
+            AdvanceTimeAndRunLoop(25999ms);
             CHECK(state.Get<AS::clock>() == kTime);
             AdvanceTimeAndRunLoop(1ms);
-            CHECK(state.Get<AS::clock>() == kTime + 1);
+            CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
         }
 
         AND_WHEN("the GPS time keeps arriving every second")
@@ -237,17 +250,17 @@ TEST_CASE_FIXTURE(Fixture, "the clock follows the GPS time")
 
             THEN("the clock keeps ticking, and isn't set back to the last GPS time")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 3600);
+                CHECK(state.Get<AS::clock>() == Minute(kTime + 3600));
             }
 
             AND_WHEN("the fix comes back")
             {
                 AdvanceTimeAndRunLoop(500ms);
-                SetGpsTime(kTime + 3605);
+                SetGpsTime(kTime + 3630);
 
                 THEN("the clock follows the GPS time again")
                 {
-                    CHECK(state.Get<AS::clock>() == kTime + 3605);
+                    CHECK(state.Get<AS::clock>() == kTime + 3630);
                 }
             }
         }
@@ -262,22 +275,22 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
         AND_WHEN("a GPS time arrives")
         {
-            SetGpsTime(kTime + 2);
+            SetGpsTime(kTime + 60);
 
             THEN("the GPS time is used, and the timezone is kept")
             {
-                CHECK(state.Get<AS::clock>() == kTime + 2);
+                CHECK(state.Get<AS::clock>() == kTime + 60);
                 CHECK(state.Get<AS::timezone>() == 60);
             }
 
             AND_WHEN("another network time arrives while there is a fix")
             {
                 state.Set<AS::gps_status>(GpsStatus::kPositionValid);
-                SendTime(kTime + 100, 120);
+                SendTime(kTime + 120, 120);
 
                 THEN("only its timezone is used")
                 {
-                    CHECK(state.Get<AS::clock>() == kTime + 2);
+                    CHECK(state.Get<AS::clock>() == kTime + 60);
                     CHECK(state.Get<AS::timezone>() == 120);
                 }
             }
@@ -285,11 +298,11 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
             AND_WHEN("another network time arrives without a fix")
             {
                 state.Set<AS::gps_status>(GpsStatus::kNoFix);
-                SendTime(kTime + 100, 120);
+                SendTime(kTime + 120, 120);
 
                 THEN("it's used")
                 {
-                    CHECK(state.Get<AS::clock>() == kTime + 100);
+                    CHECK(state.Get<AS::clock>() == kTime + 120);
                     CHECK(state.Get<AS::timezone>() == 120);
                 }
             }
@@ -354,12 +367,17 @@ TEST_CASE_FIXTURE(Fixture, "the clock handles the time stamp wrapping")
 
     WHEN("the time stamp wraps")
     {
-        SetTime(500ms);
+        // 26 seconds later, i.e., at the next minute
+        SetTime(25499ms);
+        RunLoopWhileReady();
+        CHECK(state.Get<AS::clock>() == kTime);
+
+        SetTime(25500ms);
         RunLoopWhileReady();
 
         THEN("the clock ticks normally")
         {
-            CHECK(state.Get<AS::clock>() == kTime + 1);
+            CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
         }
     }
 }
