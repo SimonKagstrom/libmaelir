@@ -53,6 +53,7 @@ add_executable(unittest_libmaelir
     test_listener_cookie.cc
     test_shared_ptr.cc
     test_state_machine.cc
+    test_time_string.cc
     test_timer_manager.cc
     test_post_office.cc
 )
