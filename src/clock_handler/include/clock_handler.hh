@@ -15,6 +15,8 @@
  * clock follows AS::gps_utc (updated every second), and the network time only sets the
  * timezone. Without a fix, or a GPS time, the network time is used, and the clock ticks on its
  * own.
+ *
+ * In AS::demo_mode, the minute ticks don't update AS::clock, which is then set by the demo.
  */
 class ClockHandler : public PooledThreadBase
 {

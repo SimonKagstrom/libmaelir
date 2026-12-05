@@ -73,5 +73,10 @@ ClockHandler::Tick()
     const auto whole_seconds = std::chrono::duration_cast<seconds>(m_sub_second);
     m_sub_second -= whole_seconds;
     m_utc += whole_seconds.count();
-    m_state.Set<AS::clock>(m_utc);
+
+    // The demo sets the clock in demo mode. Keep counting, to have the real time afterwards
+    if (!m_state.Get<AS::demo_mode>())
+    {
+        m_state.Set<AS::clock>(m_utc);
+    }
 }
