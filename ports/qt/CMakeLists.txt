@@ -1,5 +1,6 @@
 add_subdirectory(../.. libmaelir)
 
+add_subdirectory(ble_server_qt)
 add_subdirectory(blitter_host)
 add_subdirectory(curl_https_client)
 add_subdirectory(display)
