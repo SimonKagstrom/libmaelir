@@ -43,4 +43,30 @@ TEST_CASE("the clock handles the extremes")
     CHECK(ClockToString(std::numeric_limits<uint32_t>::max(), 14 * 60) == "20:28");
 }
 
+TEST_CASE("the date is shown as the local ISO date")
+{
+    // 2026-10-24 23:59:59 UTC
+    constexpr uint32_t kBeforeMidnight = 1792886399;
+
+    CHECK(ClockToIsoDateString(kNoon, 0) == "2026-10-24");
+    CHECK(ClockToIsoDateString(kBeforeMidnight, 0) == "2026-10-24");
+    CHECK(ClockToIsoDateString(kBeforeMidnight + 1, 0) == "2026-10-25");
+    CHECK(ClockToIsoDateString(kBeforeMidnight, 60) == "2026-10-25");
+    // 2024-02-29 00:00:00 UTC, leap day
+    CHECK(ClockToIsoDateString(1709164800, 0) == "2024-02-29");
+    CHECK(ClockToIsoDateString(1709164800, -60) == "2024-02-28");
+    // 2025-01-01 00:00:00 UTC, year change backwards
+    CHECK(ClockToIsoDateString(1735689600, -1) == "2024-12-31");
+}
+
+TEST_CASE("the date handles the extremes")
+{
+    CHECK(ClockToIsoDateString(0, 0) == "1970-01-01");
+    CHECK(ClockToIsoDateString(0, -60) == "1969-12-31");
+    CHECK(ClockToIsoDateString(0, -48 * 60) == "1969-12-30");
+    CHECK(ClockToIsoDateString(0, 48 * 60) == "1970-01-03");
+    CHECK(ClockToIsoDateString(std::numeric_limits<uint32_t>::max(), 0) == "2106-02-07");
+    CHECK(ClockToIsoDateString(std::numeric_limits<uint32_t>::max(), 18 * 60) == "2106-02-08");
+}
+
 TEST_SUITE_END();
