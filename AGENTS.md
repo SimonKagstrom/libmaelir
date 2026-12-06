@@ -21,6 +21,8 @@ projects, and these rules typically apply to them as well.
 * Tools may use Python etc
 * Unless it targets e.g., esp-idf specifically, code should build for unit tests, Qt and
   the target
+* Prefer 32-bit arithmetics when possible to improve e.g., Cortex-M4 behavior
+* Prefer float over double to improve performance on Cortex-M4 / RISC-V etc
 * The code should be unit tested, wherever possible
 * Sort filenames in CMakeLists.txt
 
