@@ -23,6 +23,7 @@ projects, and these rules typically apply to them as well.
   the target
 * Prefer 32-bit arithmetics when possible to improve e.g., Cortex-M4 behavior
 * Prefer float over double to improve performance on Cortex-M4 / RISC-V etc
+* Sort structs by data type size, if possible (to reduce the total size)
 * The code should be unit tested, wherever possible
 * Sort filenames in CMakeLists.txt
 
