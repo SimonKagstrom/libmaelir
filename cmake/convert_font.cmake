@@ -1,6 +1,22 @@
 # Find the lv_font_conv executable
 find_program(LV_FONT_CONV_EXECUTABLE NAMES lv_font_conv REQUIRED)
 
+include(FetchContent)
+
+# Material Symbols (outlined, Apache 2.0), only the font file. Downloaded on first use
+FetchContent_Declare(material_symbols
+    URL https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf
+    URL_HASH SHA256=f7837ba8573d9a7a74931618ced8307bc81f96d49af296bf6c8052c772ed5282
+    DOWNLOAD_NAME MaterialSymbolsOutlined.ttf
+    DOWNLOAD_NO_EXTRACT TRUE
+)
+
+# The path of the Material Symbols font, e.g., for convert_font()
+function(get_material_symbols_font OUT_VAR)
+    FetchContent_MakeAvailable(material_symbols)
+    set(${OUT_VAR} ${material_symbols_SOURCE_DIR}/MaterialSymbolsOutlined.ttf PARENT_SCOPE)
+endfunction()
+
 # Anti-aliased, with 4 bits per pixel
 function(convert_font BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
     convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 4 "${RANGE}" "${EXTRA_SYMBOLS}")
@@ -92,9 +108,9 @@ endfunction()
 #
 #   convert_icon_font(weather_icons_48 ${TTF} 48 1 ICONS sunny partly_cloudy_day)
 #
-# gives the font weather_icons_48 and weather_icons_48_icons.hh with
+# gives the font weather_icons_48 and weather_icons_48_symbols.hh with
 #
-#   namespace weather_icons_48_icons
+#   namespace weather_icons_48_symbols
 #   {
 #   constexpr auto kSunny = "\xee\xa0\x9a"; // sunny, U+E81A
 #   constexpr auto kPartlyCloudyDay = "\xef\x85\xb2"; // partly_cloudy_day, U+F172
@@ -106,11 +122,11 @@ function(convert_icon_font BASE_NAME TTF SIZE_PIXELS BPP)
     endif()
 
     set(tool ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/icon_font_codepoints.py)
-    set(header ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/${BASE_NAME}_icons.hh)
+    set(header ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/${BASE_NAME}_symbols.hh)
 
     # At configure time, since lv_font_conv needs the codepoints on its command line
     execute_process(
-        COMMAND python3 ${tool} ${TTF} ${header} ${BASE_NAME}_icons ${arg_ICONS}
+        COMMAND python3 ${tool} ${TTF} ${header} ${BASE_NAME}_symbols ${arg_ICONS}
         OUTPUT_VARIABLE range
         ERROR_VARIABLE error
         RESULT_VARIABLE result
@@ -121,6 +137,14 @@ function(convert_icon_font BASE_NAME TTF SIZE_PIXELS BPP)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TTF} ${tool})
 
     convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} ${BPP} "${range}" "")
+endfunction()
+
+# convert_icon_font() for Material Symbols, with names from https://fonts.google.com/icons
+#
+#   convert_material_symbols(weather_icons_48 48 1 ICONS sunny partly_cloudy_day)
+function(convert_material_symbols BASE_NAME SIZE_PIXELS BPP)
+    get_material_symbols_font(font)
+    convert_icon_font(${BASE_NAME} ${font} ${SIZE_PIXELS} ${BPP} ${ARGN})
 endfunction()
 
 function(convert_symbols BASE_NAME SIZE_PIXELS RANGE )
