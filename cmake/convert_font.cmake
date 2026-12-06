@@ -87,6 +87,42 @@ extern const lv_font_t ${BASE_NAME};
     
 endfunction()
 
+# An icon font with the icons given by name, e.g., from Material Symbols, and a header with
+# UTF-8 strings for them (for labels). Needs fontTools (pip install fonttools). E.g.,
+#
+#   convert_icon_font(weather_icons_48 ${TTF} 48 1 ICONS sunny partly_cloudy_day)
+#
+# gives the font weather_icons_48 and weather_icons_48_icons.hh with
+#
+#   namespace weather_icons_48_icons
+#   {
+#   constexpr auto kSunny = "\xee\xa0\x9a"; // sunny, U+E81A
+#   constexpr auto kPartlyCloudyDay = "\xef\x85\xb2"; // partly_cloudy_day, U+F172
+#   }
+function(convert_icon_font BASE_NAME TTF SIZE_PIXELS BPP)
+    cmake_parse_arguments(PARSE_ARGV 4 arg "" "" "ICONS")
+    if(NOT arg_ICONS)
+        message(FATAL_ERROR "convert_icon_font(${BASE_NAME}): no ICONS given")
+    endif()
+
+    set(tool ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/icon_font_codepoints.py)
+    set(header ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/${BASE_NAME}_icons.hh)
+
+    # At configure time, since lv_font_conv needs the codepoints on its command line
+    execute_process(
+        COMMAND python3 ${tool} ${TTF} ${header} ${BASE_NAME}_icons ${arg_ICONS}
+        OUTPUT_VARIABLE range
+        ERROR_VARIABLE error
+        RESULT_VARIABLE result
+    )
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "convert_icon_font(${BASE_NAME}): ${error}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TTF} ${tool})
+
+    convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} ${BPP} "${range}" "")
+endfunction()
+
 function(convert_symbols BASE_NAME SIZE_PIXELS RANGE )
     # The FontAwesome font shipped with LVGL. A generator expression, since LVGL is fetched
     # after users of this function may have been configured
