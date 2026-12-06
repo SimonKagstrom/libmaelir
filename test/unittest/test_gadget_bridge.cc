@@ -7,8 +7,96 @@
 #include "test.hh"
 #include "thread_fixture.hh"
 
+#include <etl/base64_encoder.h>
+
 namespace
 {
+
+// Sent on connect, after the battery status
+constexpr auto kWeatherRequest = "{\"t\":\"weather\",\"v\":2,\"f\":true}\r\n";
+
+// Builds version 2 weather data, like BangleJSDeviceSupport.handleWeatherV2
+class WeatherV2Builder
+{
+public:
+    // Also for negative (int8_t) values
+    WeatherV2Builder& U8(int value)
+    {
+        data.push_back(static_cast<uint8_t>(value));
+        return *this;
+    }
+
+    WeatherV2Builder& U16(uint16_t value)
+    {
+        U8(value & 0xff);
+        return U8(value >> 8);
+    }
+
+    WeatherV2Builder& U32(uint32_t value)
+    {
+        U16(value & 0xffff);
+        return U16(value >> 16);
+    }
+
+    // -3 °C, light rain etc.
+    WeatherV2Builder& Current()
+    {
+        return U8(-3)        // Temperature
+            .U8(2)           // High
+            .U8(-5)          // Low
+            .U8(81)          // Humidity
+            .U8(40)          // Rain probability
+            .U8(36)          // UV index 3.6
+            .U8(96)          // Rain (500)
+            .U16(1260)       // Wind 12.6 km/h
+            .U16(225)        // Wind direction
+            .U8(-6)          // Dew point
+            .U16(10132)      // Pressure 1013.2 hPa
+            .U8(75)          // Cloud cover
+            .U32(100000)     // Visibility 10 km
+            .U32(1765008000) // Sunrise
+            .U32(1765031000) // Sunset
+            .U32(1765020000) // Moon rise
+            .U32(1765060000) // Moon set
+            .U16(180)        // Moon phase
+            .U8(-8);         // Feels like
+    }
+
+    // As Android Base64.DEFAULT, i.e., with a newline every 76 characters and at the end
+    std::string ToBase64() const
+    {
+        etl::base64_rfc4648_padding_encoder<1024> encoder;
+        REQUIRE(encoder.encode_final(data.begin(), data.end()));
+
+        std::string out;
+        for (auto i = 0u; i < encoder.size(); i++)
+        {
+            out += encoder.begin()[i];
+            if (i % 76 == 75)
+            {
+                out += '\n';
+            }
+        }
+
+        return out + '\n';
+    }
+
+    // A complete line from Gadgetbridge, with the newlines escaped
+    std::string ToLine() const
+    {
+        std::string escaped;
+        for (auto c : ToBase64())
+        {
+            escaped += c == '\n' ? std::string("\\n") : std::string(1, c);
+        }
+
+        return "\x10GB({\"t\":\"weather\",\"v\":2,\"l\":\"G\xf6teborg\",\"c\":\"light "
+               "rain\",\"d\":\"" +
+               escaped + "\"})\n";
+    }
+
+    std::vector<uint8_t> data;
+};
 
 class Fixture : public ThreadFixture
 {
@@ -711,7 +799,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
             THEN("only the latest value is sent")
             {
-                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
+                CHECK(srv.notified[tx[0]] ==
+                      std::string("{\"t\":\"status\",\"bat\":75}\r\n") + kWeatherRequest);
             }
         }
     }
@@ -723,7 +812,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         THEN("the state of charge is sent, also when not yet known")
         {
-            CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":0}\r\n");
+            CHECK(srv.notified[tx[0]] ==
+                  std::string("{\"t\":\"status\",\"bat\":0}\r\n") + kWeatherRequest);
         }
 
         srv.notified[tx[0]].clear();
@@ -778,7 +868,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
                 THEN("it's sent again on the connect")
                 {
-                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
+                    CHECK(srv.notified[tx[0]] ==
+                          std::string("{\"t\":\"status\",\"bat\":75}\r\n") + kWeatherRequest);
                 }
             }
         }
@@ -907,6 +998,480 @@ TEST_CASE_FIXTURE(Fixture, "call control is sent to Gadgetbridge")
         THEN("end is sent")
         {
             REQUIRE(srv.notified[tx[0]] == "{\"t\":\"call\",\"n\":\"end\"}\r\n");
+        }
+    }
+}
+
+TEST_CASE("weather condition codes are simplified")
+{
+    using P = GadgetBridgeProtocol;
+
+    WHEN("OpenWeatherMap codes arrive")
+    {
+        THEN("they are grouped")
+        {
+            CHECK(P::OwmCodeToCondition(211) == WeatherCondition::kThunderstorm);
+            CHECK(P::OwmCodeToCondition(301) == WeatherCondition::kDrizzle);
+            CHECK(P::OwmCodeToCondition(500) == WeatherCondition::kRain);
+            CHECK(P::OwmCodeToCondition(504) == WeatherCondition::kRain);
+            CHECK(P::OwmCodeToCondition(511) == WeatherCondition::kSleet);
+            CHECK(P::OwmCodeToCondition(520) == WeatherCondition::kShowers);
+            CHECK(P::OwmCodeToCondition(531) == WeatherCondition::kShowers);
+            CHECK(P::OwmCodeToCondition(600) == WeatherCondition::kSnow);
+            CHECK(P::OwmCodeToCondition(611) == WeatherCondition::kSleet);
+            CHECK(P::OwmCodeToCondition(616) == WeatherCondition::kSleet);
+            CHECK(P::OwmCodeToCondition(622) == WeatherCondition::kSnow);
+            CHECK(P::OwmCodeToCondition(741) == WeatherCondition::kFog);
+            CHECK(P::OwmCodeToCondition(771) == WeatherCondition::kWindy);
+            CHECK(P::OwmCodeToCondition(781) == WeatherCondition::kWindy);
+            CHECK(P::OwmCodeToCondition(800) == WeatherCondition::kClear);
+            CHECK(P::OwmCodeToCondition(801) == WeatherCondition::kFewClouds);
+            CHECK(P::OwmCodeToCondition(802) == WeatherCondition::kCloudy);
+            CHECK(P::OwmCodeToCondition(803) == WeatherCondition::kCloudy);
+            CHECK(P::OwmCodeToCondition(804) == WeatherCondition::kOvercast);
+        }
+    }
+
+    WHEN("unknown OpenWeatherMap codes arrive")
+    {
+        THEN("they are unknown")
+        {
+            CHECK(P::OwmCodeToCondition(0) == WeatherCondition::kUnknown);
+            CHECK(P::OwmCodeToCondition(199) == WeatherCondition::kUnknown);
+            CHECK(P::OwmCodeToCondition(400) == WeatherCondition::kUnknown);
+            CHECK(P::OwmCodeToCondition(805) == WeatherCondition::kUnknown);
+            CHECK(P::OwmCodeToCondition(900) == WeatherCondition::kUnknown);
+            CHECK(P::OwmCodeToCondition(0xffffffff) == WeatherCondition::kUnknown);
+        }
+    }
+
+    WHEN("Gadgetbridge codes arrive")
+    {
+        THEN("they are mapped through the OpenWeatherMap code")
+        {
+            CHECK(P::GadgetbridgeCodeToCondition(0) == WeatherCondition::kThunderstorm);
+            CHECK(P::GadgetbridgeCodeToCondition(9) == WeatherCondition::kThunderstorm);
+            CHECK(P::GadgetbridgeCodeToCondition(32) == WeatherCondition::kDrizzle);
+            CHECK(P::GadgetbridgeCodeToCondition(96) == WeatherCondition::kRain);
+            CHECK(P::GadgetbridgeCodeToCondition(101) == WeatherCondition::kSleet);   // 511
+            CHECK(P::GadgetbridgeCodeToCondition(102) == WeatherCondition::kShowers); // 520
+            CHECK(P::GadgetbridgeCodeToCondition(128) == WeatherCondition::kSnow);
+            CHECK(P::GadgetbridgeCodeToCondition(131) == WeatherCondition::kSleet); // 611
+            CHECK(P::GadgetbridgeCodeToCondition(160) == WeatherCondition::kFog);
+            CHECK(P::GadgetbridgeCodeToCondition(168) == WeatherCondition::kWindy); // 771
+            CHECK(P::GadgetbridgeCodeToCondition(192) == WeatherCondition::kClear);
+            CHECK(P::GadgetbridgeCodeToCondition(193) == WeatherCondition::kFewClouds);
+            CHECK(P::GadgetbridgeCodeToCondition(196) == WeatherCondition::kOvercast);
+        }
+    }
+
+    WHEN("unknown Gadgetbridge codes arrive")
+    {
+        THEN("they are unknown")
+        {
+            // Past the end of a group, or index -1 (the end of the previous group)
+            CHECK(P::GadgetbridgeCodeToCondition(10) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(31) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(63) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(64) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(197) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(224) == WeatherCondition::kUnknown);
+            CHECK(P::GadgetbridgeCodeToCondition(255) == WeatherCondition::kUnknown);
+        }
+    }
+}
+
+TEST_CASE("version 2 weather data is decoded")
+{
+    WeatherV2Builder builder;
+    builder.Current();
+
+    WHEN("the current weather arrives, without forecasts")
+    {
+        auto weather = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
+
+        THEN("it's decoded and rounded")
+        {
+            REQUIRE(weather);
+            CHECK(weather->temperature == -3);
+            CHECK(weather->temperature_high == 2);
+            CHECK(weather->temperature_low == -5);
+            CHECK(weather->humidity == 81);
+            CHECK(weather->rain_probability == 40);
+            CHECK(weather->uv_index == 4);
+            CHECK(weather->condition == WeatherCondition::kRain);
+            CHECK(weather->wind_speed == 13);
+            CHECK(weather->wind_direction == 225);
+            CHECK(weather->sunrise == 1765008000);
+            CHECK(weather->sunset == 1765031000);
+            CHECK(weather->feels_like == -8);
+            CHECK(weather->hourly.empty());
+            CHECK(weather->daily.empty());
+        }
+        AND_THEN("the rest is left for the caller")
+        {
+            REQUIRE(weather);
+            CHECK(weather->valid == false);
+            CHECK(weather->location == "");
+        }
+    }
+
+    WHEN("the forecasts arrive as well")
+    {
+        // Two hours, as an array per field
+        builder.U8(2).U32(1765011600).U8(0).U8(15);
+        builder.U8(-4).U8(-2);
+        builder.U8(192).U8(128);
+        builder.U8(10).U8(20);
+        builder.U8(90).U8(180);
+        builder.U8(5).U8(70);
+        // Three days
+        builder.U8(3);
+        builder.U8(3).U8(5).U8(-1);
+        builder.U8(-6).U8(0).U8(-9);
+        builder.U8(193).U8(102).U8(0);
+        builder.U8(8).U8(30).U8(12);
+        builder.U8(0).U8(135).U8(179);
+        builder.U8(10).U8(80).U8(100);
+
+        auto weather = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
+
+        THEN("the hourly forecast is decoded")
+        {
+            REQUIRE(weather);
+            REQUIRE(weather->hourly.size() == 2);
+            CHECK(weather->hourly[0] == WeatherHourly {
+                                            .time = 1765011600,
+                                            .wind_direction = 180,
+                                            .temperature = -4,
+                                            .condition = WeatherCondition::kClear,
+                                            .rain_probability = 5,
+                                            .wind_speed = 10,
+                                        });
+            // 1.5 hours later
+            CHECK(weather->hourly[1] == WeatherHourly {
+                                            .time = 1765011600 + 5400,
+                                            .wind_direction = 360,
+                                            .temperature = -2,
+                                            .condition = WeatherCondition::kSnow,
+                                            .rain_probability = 70,
+                                            .wind_speed = 20,
+                                        });
+        }
+        AND_THEN("the daily forecast is decoded")
+        {
+            REQUIRE(weather);
+            REQUIRE(weather->daily.size() == 3);
+            CHECK(weather->daily[0] == WeatherDaily {
+                                           .wind_direction = 0,
+                                           .temperature_high = 3,
+                                           .temperature_low = -6,
+                                           .condition = WeatherCondition::kFewClouds,
+                                           .rain_probability = 10,
+                                           .wind_speed = 8,
+                                       });
+            CHECK(weather->daily[1] == WeatherDaily {
+                                           .wind_direction = 270,
+                                           .temperature_high = 5,
+                                           .temperature_low = 0,
+                                           .condition = WeatherCondition::kShowers,
+                                           .rain_probability = 80,
+                                           .wind_speed = 30,
+                                       });
+            CHECK(weather->daily[2] == WeatherDaily {
+                                           .wind_direction = 358,
+                                           .temperature_high = -1,
+                                           .temperature_low = -9,
+                                           .condition = WeatherCondition::kThunderstorm,
+                                           .rain_probability = 100,
+                                           .wind_speed = 12,
+                                       });
+        }
+        AND_THEN("the current weather is still decoded")
+        {
+            REQUIRE(weather);
+            CHECK(weather->temperature == -3);
+            CHECK(weather->feels_like == -8);
+        }
+    }
+
+    WHEN("the forecasts are empty")
+    {
+        builder.U8(0).U8(0);
+
+        auto weather = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
+
+        THEN("there's no forecast, and no hourly timestamp")
+        {
+            REQUIRE(weather);
+            CHECK(weather->hourly.empty());
+            CHECK(weather->daily.empty());
+        }
+    }
+
+    WHEN("the largest forecasts arrive")
+    {
+        builder.U8(Weather::kMaxHourly).U32(1765011600);
+        for (auto i = 0; i < Weather::kMaxHourly * 6; i++)
+        {
+            builder.U8(i % Weather::kMaxHourly);
+        }
+        builder.U8(Weather::kMaxDaily);
+        for (auto i = 0; i < Weather::kMaxDaily * 6; i++)
+        {
+            builder.U8(i % Weather::kMaxDaily);
+        }
+        // Data Gadgetbridge might add in the future
+        builder.U8(1).U8(2);
+
+        auto weather = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
+
+        THEN("they fit, and later data is ignored")
+        {
+            REQUIRE(weather);
+            REQUIRE(weather->hourly.size() == Weather::kMaxHourly);
+            REQUIRE(weather->daily.size() == Weather::kMaxDaily);
+            CHECK(weather->hourly.back().time == 1765011600 + 24 * 360);
+            CHECK(weather->hourly.back().rain_probability == 24);
+            CHECK(weather->daily.back().rain_probability == 6);
+        }
+    }
+
+    WHEN("the data is without line breaks")
+    {
+        auto base64 = builder.ToBase64();
+        std::erase(base64, '\n');
+
+        THEN("it's decoded as well")
+        {
+            auto weather = GadgetBridgeProtocol::DecodeWeatherV2(base64);
+            REQUIRE(weather);
+            CHECK(weather->temperature == -3);
+        }
+    }
+
+    WHEN("the current weather is truncated")
+    {
+        builder.data.pop_back();
+
+        THEN("it's rejected")
+        {
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64()) == std::nullopt);
+        }
+    }
+
+    WHEN("the forecasts are truncated")
+    {
+        WeatherV2Builder hourly = builder;
+        hourly.U8(2).U32(1765011600).U8(0).U8(15).U8(-4);
+
+        WeatherV2Builder no_daily = builder;
+        no_daily.U8(0);
+
+        WeatherV2Builder daily = builder;
+        daily.U8(0).U8(2).U8(3).U8(5);
+
+        THEN("they are rejected")
+        {
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(hourly.ToBase64()) == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(no_daily.ToBase64()) == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(daily.ToBase64()) == std::nullopt);
+        }
+    }
+
+    WHEN("too large forecasts arrive")
+    {
+        WeatherV2Builder hourly = builder;
+        hourly.U8(Weather::kMaxHourly + 1).U32(1765011600);
+        for (auto i = 0; i < (Weather::kMaxHourly + 1) * 6 + 1; i++)
+        {
+            hourly.U8(0);
+        }
+
+        WeatherV2Builder daily = builder;
+        daily.U8(0).U8(Weather::kMaxDaily + 1);
+        for (auto i = 0; i < (Weather::kMaxDaily + 1) * 6; i++)
+        {
+            daily.U8(0);
+        }
+
+        THEN("they are rejected")
+        {
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(hourly.ToBase64()) == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(daily.ToBase64()) == std::nullopt);
+        }
+    }
+
+    WHEN("broken base64 arrives")
+    {
+        auto base64 = builder.ToBase64();
+
+        THEN("it's rejected")
+        {
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2("") == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2("\n") == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2("Simon!") == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2("atob(\"" + base64 + "\")") ==
+                  std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(base64 + "=AAAA") == std::nullopt);
+            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(base64.substr(0, 10)) == std::nullopt);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
+{
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    state.Set<AS::clock>(1765000000);
+
+    REQUIRE(state.Get<AS::weather>()->valid == false);
+
+    WHEN("version 1 weather arrives")
+    {
+        srv.Inject(kRxCharacteristicUuid,
+                   "\x10GB({\"t\":\"weather\",\"v\":1,\"temp\":283,\"hi\":285,\"lo\":263,"
+                   "\"hum\":81,\"rain\":40,\"uv\":1,\"code\":521,\"txt\":\"shower rain\","
+                   "\"wind\":12.6,\"wdir\":225,\"loc\":\"G\xf6teborg\"})\n");
+        DoRunLoop();
+
+        THEN("it's stored, in °C")
+        {
+            auto weather = state.Get<AS::weather>();
+            CHECK(weather->valid == true);
+            CHECK(weather->updated == 1765000000);
+            CHECK(weather->location == "Göteborg");
+            CHECK(weather->description == "shower rain");
+            CHECK(weather->condition == WeatherCondition::kShowers);
+            CHECK(weather->temperature == 10);
+            CHECK(weather->temperature_high == 12);
+            CHECK(weather->temperature_low == -10);
+            CHECK(weather->humidity == 81);
+            CHECK(weather->rain_probability == 40);
+            CHECK(weather->uv_index == 1);
+            CHECK(weather->wind_speed == 13);
+            CHECK(weather->wind_direction == 225);
+        }
+        AND_THEN("version 2 is requested, for the forecasts")
+        {
+            CHECK(srv.notified[tx[0]] == kWeatherRequest);
+        }
+    }
+
+    WHEN("version 2 weather arrives")
+    {
+        WeatherV2Builder builder;
+        builder.Current().U8(0).U8(1).U8(3).U8(-6).U8(193).U8(8).U8(0).U8(10);
+
+        srv.Inject(kRxCharacteristicUuid, builder.ToLine());
+        DoRunLoop();
+
+        THEN("it's stored")
+        {
+            auto weather = state.Get<AS::weather>();
+            CHECK(weather->valid == true);
+            CHECK(weather->updated == 1765000000);
+            CHECK(weather->location == "Göteborg");
+            CHECK(weather->description == "light rain");
+            CHECK(weather->temperature == -3);
+            CHECK(weather->sunrise == 1765008000);
+            REQUIRE(weather->daily.size() == 1);
+            CHECK(weather->daily[0].temperature_high == 3);
+        }
+        AND_THEN("nothing is requested")
+        {
+            CHECK(srv.notified[tx[0]] == "");
+        }
+
+        AND_WHEN("version 1 weather arrives later")
+        {
+            state.Set<AS::clock>(1765003600);
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":1,\"temp\":275,\"code\":800,"
+                       "\"txt\":\"clear sky\",\"loc\":\"Lerum\"})\n");
+            DoRunLoop();
+
+            THEN("the current weather is replaced")
+            {
+                auto weather = state.Get<AS::weather>();
+                CHECK(weather->updated == 1765003600);
+                CHECK(weather->location == "Lerum");
+                CHECK(weather->condition == WeatherCondition::kClear);
+                CHECK(weather->temperature == 2);
+            }
+            AND_THEN("missing fields are zero")
+            {
+                auto weather = state.Get<AS::weather>();
+                CHECK(weather->temperature_high == 0);
+                CHECK(weather->humidity == 0);
+                CHECK(weather->wind_speed == 0);
+            }
+            AND_THEN("the details and forecasts are kept until requested again")
+            {
+                auto weather = state.Get<AS::weather>();
+                CHECK(weather->sunrise == 1765008000);
+                CHECK(weather->feels_like == -8);
+                CHECK(weather->daily.size() == 1);
+                CHECK(srv.notified[tx[0]] == kWeatherRequest);
+            }
+        }
+
+        AND_WHEN("broken weather arrives")
+        {
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":2,\"l\":\"Lerum\",\"d\":\"Simon\"})\n");
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":2,\"l\":\"Lerum\"})\n");
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":3,\"temp\":275,\"loc\":\"Lerum\"})\n");
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":1,\"loc\":\"Lerum\"})\n");
+            srv.Inject(kRxCharacteristicUuid,
+                       "\x10GB({\"t\":\"weather\",\"v\":\"Simon\",\"temp\":\"Simon\"})\n");
+            DoRunLoop();
+
+            THEN("the last weather is kept")
+            {
+                auto weather = state.Get<AS::weather>();
+                CHECK(weather->location == "Göteborg");
+                CHECK(weather->temperature == -3);
+                CHECK(srv.notified[tx[0]] == "");
+            }
+        }
+    }
+
+    WHEN("version 1 weather without a version and with broken fields arrives")
+    {
+        srv.Inject(kRxCharacteristicUuid,
+                   "\x10GB({\"t\":\"weather\",\"temp\":100000,\"hi\":0,\"lo\":\"cold\","
+                   "\"hum\":300,\"rain\":-5,\"code\":-1,\"wind\":-3.5,\"wdir\":null})\n");
+        DoRunLoop();
+
+        THEN("it's clamped, and broken fields are zero")
+        {
+            auto weather = state.Get<AS::weather>();
+            CHECK(weather->valid == true);
+            CHECK(weather->temperature == 127);
+            CHECK(weather->temperature_high == -128);
+            CHECK(weather->temperature_low == 0);
+            CHECK(weather->humidity == 255);
+            CHECK(weather->rain_probability == 0);
+            CHECK(weather->condition == WeatherCondition::kUnknown);
+            CHECK(weather->wind_speed == 0);
+            CHECK(weather->wind_direction == 0);
+            CHECK(weather->location == "");
+        }
+    }
+
+    WHEN("the phone connects")
+    {
+        state.Set<AS::bluetooth_connected>(true);
+        DoRunLoop();
+
+        THEN("the weather is requested")
+        {
+            CHECK(srv.notified[tx[0]].ends_with(kWeatherRequest));
         }
     }
 }

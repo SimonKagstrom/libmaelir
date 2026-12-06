@@ -42,11 +42,26 @@ public:
     // stay non-zero, since 0 means no navigation
     static uint32_t RoundDistance(uint32_t meters);
 
+    /** Simplify an OpenWeatherMap condition code, as in version 1 weather */
+    static WeatherCondition OwmCodeToCondition(uint32_t code);
+
+    /** Simplify a Gadgetbridge condition code (OpenWeatherMap code index), as in version 2 */
+    static WeatherCondition GadgetbridgeCodeToCondition(uint8_t code);
+
+    /**
+     * Decode the base64 binary data ("d") of version 2 weather, or nullopt if broken.
+     *
+     * Sets the measurements and forecasts, but not e.g., the location, valid or updated.
+     */
+    static std::optional<Weather> DecodeWeatherV2(std::string_view data);
+
 private:
     void HandleNavigationEvent(const JsonObject& json);
     void HandleCallEvent(const JsonObject& json);
     void HandleNotification(const JsonObject& json);
     void HandleNotificationRemoval(const JsonObject& json);
+    void HandleWeather(const JsonObject& json);
+    void RequestWeather();
     void SendCallControl(std::string_view command);
     void Send(std::string json);
 

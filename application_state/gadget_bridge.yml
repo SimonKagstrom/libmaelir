@@ -2,6 +2,7 @@
 # as a base
 cpp_includes:
   - "turn_symbols.hh"
+  - "weather.hh"
 
 parameters:
   # From the phone
@@ -23,6 +24,10 @@ parameters:
   call_ongoing:
     type: bool
 
+  # The latest weather and forecast, kept when disconnected
+  weather:
+    type: struct Weather
+
 application_state:
   navigation:
     active: false
@@ -30,3 +35,4 @@ application_state:
     distance_to_next: 0
     next_street: ""
   call_ongoing: false
+  weather: {}
