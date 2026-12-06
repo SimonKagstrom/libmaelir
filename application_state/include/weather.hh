@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <etl/vector.h>
 #include <string>
+#include <vector>
 
 /// Simplified OpenWeatherMap condition codes (which Gadgetbridge uses)
 enum class WeatherCondition : uint8_t
@@ -50,15 +50,20 @@ struct WeatherDaily
     bool operator==(const WeatherDaily& other) const = default;
 };
 
-// Sorted by size
+/// The forecasts, kept apart from the (more often updated) current weather
+struct WeatherForecast
+{
+    std::vector<WeatherHourly> hourly; ///< Usually from the current hour on
+    std::vector<WeatherDaily> daily;   ///< From tomorrow on
+
+    uint32_t updated; ///< The clock when received
+
+    bool operator==(const WeatherForecast& other) const = default;
+};
+
+/// The current weather. Sorted by size
 struct Weather
 {
-    static constexpr auto kMaxHourly = 25;
-    static constexpr auto kMaxDaily = 7;
-
-    etl::vector<WeatherHourly, kMaxHourly> hourly;
-    etl::vector<WeatherDaily, kMaxDaily> daily;
-
     std::string location;
     std::string description; ///< E.g., "light rain", in the phone's language
 

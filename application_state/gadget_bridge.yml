@@ -24,9 +24,13 @@ parameters:
   call_ongoing:
     type: bool
 
-  # The latest weather and forecast, kept when disconnected
+  # The latest weather and forecast, kept when disconnected. Apart, since the forecast is
+  # larger and updated less often
   weather:
     type: struct Weather
+
+  weather_forecast:
+    type: struct WeatherForecast
 
 application_state:
   navigation:
@@ -36,3 +40,4 @@ application_state:
     next_street: ""
   call_ongoing: false
   weather: {}
+  weather_forecast: {}

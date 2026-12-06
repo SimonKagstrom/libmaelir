@@ -11,13 +11,28 @@
 #include <string>
 #include <string_view>
 
+/** How much of the forecasts to keep. Gadgetbridge sends up to 25 hours and 7 days */
+struct WeatherForecastLimits
+{
+    uint8_t hours {12};
+    uint8_t days {7};
+};
+
 class GadgetBridgeProtocol
 {
 public:
+    /** The weather from Gadgetbridge version 2 */
+    struct DecodedWeather
+    {
+        Weather weather;
+        WeatherForecast forecast;
+    };
+
     GadgetBridgeProtocol(os::TimerManager& timer_manager,
                          ApplicationState& state,
                          PostOffice<MSG::AllMessages>& post_office,
-                         IEventNotifier& notifier);
+                         IEventNotifier& notifier,
+                         WeatherForecastLimits forecast_limits = {});
 
     // Handle a complete line (without the newline) from Gadgetbridge
     void PushLine(std::string_view line);
@@ -51,9 +66,11 @@ public:
     /**
      * Decode the base64 binary data ("d") of version 2 weather, or nullopt if broken.
      *
-     * Sets the measurements and forecasts, but not e.g., the location, valid or updated.
+     * Sets the measurements and forecasts (up to the limits), but not e.g., the location,
+     * valid or updated.
      */
-    static std::optional<Weather> DecodeWeatherV2(std::string_view data);
+    static std::optional<DecodedWeather> DecodeWeatherV2(std::string_view data,
+                                                         WeatherForecastLimits limits = {});
 
 private:
     void HandleNavigationEvent(const JsonObject& json);
@@ -76,4 +93,6 @@ private:
 
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
     os::TimerHandle m_navigation_active_timer;
+
+    const WeatherForecastLimits m_forecast_limits;
 };

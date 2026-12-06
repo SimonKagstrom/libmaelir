@@ -332,12 +332,14 @@ GetCelsius(const JsonObject& json, std::string_view key)
 GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
                                            ApplicationState& state,
                                            PostOffice<MSG::AllMessages>& post_office,
-                                           IEventNotifier& notifier)
+                                           IEventNotifier& notifier,
+                                           WeatherForecastLimits forecast_limits)
     : m_timer_manager(timer_manager)
     , m_state(state)
     , m_post_office(post_office)
     , m_state_listener(m_state.AttachListener<AS::battery_soc, AS::bluetooth_connected>(notifier))
     , m_state_cache(m_state)
+    , m_forecast_limits(forecast_limits)
 {
     m_mailbox = m_post_office.Subscribe<MSG::answer_call,
                                         MSG::decline_call,
@@ -606,8 +608,8 @@ GadgetBridgeProtocol::GadgetbridgeCodeToCondition(uint8_t code)
     return OwmCodeToCondition(kGadgetbridgeConditionGroups[group][index]);
 }
 
-std::optional<Weather>
-GadgetBridgeProtocol::DecodeWeatherV2(std::string_view data)
+std::optional<GadgetBridgeProtocol::DecodedWeather>
+GadgetBridgeProtocol::DecodeWeatherV2(std::string_view data, WeatherForecastLimits limits)
 {
     // Android Base64.DEFAULT adds line breaks, which the decoder doesn't accept
     std::string base64;
@@ -648,77 +650,64 @@ GadgetBridgeProtocol::DecodeWeatherV2(std::string_view data)
     {
         return std::nullopt;
     }
+
+    DecodedWeather out {std::move(weather), {}};
     if (reader.Empty())
     {
         // Without the forecasts
-        return weather;
+        return out;
     }
 
-    // The forecasts, as an array per field. Hours are relative to the first, in tenths
+    // The forecasts, as an array per field with a byte per entry. All entries are read, but
+    // only the first are kept
+    auto read_field = [&reader](uint32_t count, auto& entries, auto apply) {
+        for (auto i = 0u; i < count; i++)
+        {
+            const auto value = reader.U8();
+            if (i < entries.size())
+            {
+                apply(entries[i], value);
+            }
+        }
+    };
+    auto& hourly = out.forecast.hourly;
+    auto& daily = out.forecast.daily;
+
+    // Hours are relative to the first, in tenths
     const auto hours = reader.U8();
-    if (hours > Weather::kMaxHourly)
-    {
-        return std::nullopt;
-    }
-    weather.hourly.resize(hours);
     const auto first_hour = hours > 0 ? reader.U32() : 0;
+    hourly.resize(std::min(hours, limits.hours));
 
-    for (auto& hour : weather.hourly)
-    {
-        hour.time = first_hour + reader.U8() * 360u;
-    }
-    for (auto& hour : weather.hourly)
-    {
-        hour.temperature = reader.S8();
-    }
-    for (auto& hour : weather.hourly)
-    {
-        hour.condition = GadgetbridgeCodeToCondition(reader.U8());
-    }
-    for (auto& hour : weather.hourly)
-    {
-        hour.wind_speed = reader.U8();
-    }
-    for (auto& hour : weather.hourly)
-    {
-        hour.wind_direction = reader.U8() * 2u; // Halved, to fit a byte
-    }
-    for (auto& hour : weather.hourly)
-    {
-        hour.rain_probability = reader.U8();
-    }
+    read_field(hours, hourly, [first_hour](auto& hour, uint8_t value) {
+        hour.time = first_hour + value * 360u;
+    });
+    read_field(hours, hourly, [](auto& hour, uint8_t value) {
+        hour.temperature = static_cast<int8_t>(value);
+    });
+    read_field(hours, hourly, [](auto& hour, uint8_t value) {
+        hour.condition = GadgetbridgeCodeToCondition(value);
+    });
+    read_field(hours, hourly, [](auto& hour, uint8_t value) { hour.wind_speed = value; });
+    read_field(hours, hourly, [](auto& hour, uint8_t value) {
+        hour.wind_direction = value * 2u; // Halved, to fit a byte
+    });
+    read_field(hours, hourly, [](auto& hour, uint8_t value) { hour.rain_probability = value; });
 
     const auto days = reader.U8();
-    if (days > Weather::kMaxDaily)
-    {
-        return std::nullopt;
-    }
-    weather.daily.resize(days);
+    daily.resize(std::min(days, limits.days));
 
-    for (auto& day : weather.daily)
-    {
-        day.temperature_high = reader.S8();
-    }
-    for (auto& day : weather.daily)
-    {
-        day.temperature_low = reader.S8();
-    }
-    for (auto& day : weather.daily)
-    {
-        day.condition = GadgetbridgeCodeToCondition(reader.U8());
-    }
-    for (auto& day : weather.daily)
-    {
-        day.wind_speed = reader.U8();
-    }
-    for (auto& day : weather.daily)
-    {
-        day.wind_direction = reader.U8() * 2u;
-    }
-    for (auto& day : weather.daily)
-    {
-        day.rain_probability = reader.U8();
-    }
+    read_field(days, daily, [](auto& day, uint8_t value) {
+        day.temperature_high = static_cast<int8_t>(value);
+    });
+    read_field(days, daily, [](auto& day, uint8_t value) {
+        day.temperature_low = static_cast<int8_t>(value);
+    });
+    read_field(days, daily, [](auto& day, uint8_t value) {
+        day.condition = GadgetbridgeCodeToCondition(value);
+    });
+    read_field(days, daily, [](auto& day, uint8_t value) { day.wind_speed = value; });
+    read_field(days, daily, [](auto& day, uint8_t value) { day.wind_direction = value * 2u; });
+    read_field(days, daily, [](auto& day, uint8_t value) { day.rain_probability = value; });
 
     // Data after this is ignored, should Gadgetbridge add more
     if (reader.Failed())
@@ -726,7 +715,7 @@ GadgetBridgeProtocol::DecodeWeatherV2(std::string_view data)
         return std::nullopt;
     }
 
-    return weather;
+    return out;
 }
 
 void
@@ -937,7 +926,7 @@ GadgetBridgeProtocol::HandleWeather(const JsonObject& json)
      * {"t":"weather","v":2,"l":"Göteborg","c":"light rain","d":"<base64>"}
      */
     const auto version = json.Get<int64_t>("v").value_or(1);
-    Weather weather {};
+    const auto now = m_state.Get<AS::clock>();
 
     if (version == 1)
     {
@@ -946,9 +935,11 @@ GadgetBridgeProtocol::HandleWeather(const JsonObject& json)
             return;
         }
 
-        // Keeps the details and forecasts from version 2 until replaced by the request below
-        weather = *m_state.Get<AS::weather>();
+        // Keeps the details from version 2 (e.g., sunrise) until replaced by the request below
+        auto weather = *m_state.Get<AS::weather>();
 
+        weather.valid = true;
+        weather.updated = now;
         weather.location = GetString(json, "loc");
         weather.description = GetString(json, "txt");
         weather.condition = OwmCodeToCondition(GetClamped<uint32_t>(json, "code"));
@@ -961,33 +952,31 @@ GadgetBridgeProtocol::HandleWeather(const JsonObject& json)
         weather.wind_speed = static_cast<uint16_t>(
             std::clamp(std::lround(json.Get<float>("wind").value_or(0)), 0l, 0xffffl));
         weather.wind_direction = GetClamped<uint16_t>(json, "wdir");
+
+        m_state.Set<AS::weather>(std::move(weather));
+
+        // For the forecasts, sunrise etc.
+        RequestWeather();
     }
     else if (version == 2)
     {
-        auto decoded = DecodeWeatherV2(GetString(json, "d"));
+        auto decoded = DecodeWeatherV2(GetString(json, "d"), m_forecast_limits);
         if (!decoded)
         {
             printf("GB: broken weather data\n");
             return;
         }
 
-        weather = std::move(*decoded);
+        auto& [weather, forecast] = *decoded;
+        weather.valid = true;
+        weather.updated = now;
         weather.location = GetString(json, "l");
         weather.description = GetString(json, "c");
-    }
-    else
-    {
-        return;
-    }
+        forecast.updated = now;
 
-    weather.valid = true;
-    weather.updated = m_state.Get<AS::clock>();
-    m_state.Set<AS::weather>(std::move(weather));
-
-    if (version == 1)
-    {
-        // For the forecasts, sunrise etc.
-        RequestWeather();
+        auto qw = m_state.CheckoutQueuedWriter<AS::weather, AS::weather_forecast>();
+        qw.Set<AS::weather>(std::move(weather));
+        qw.Set<AS::weather_forecast>(std::move(forecast));
     }
 }
 

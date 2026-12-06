@@ -3,8 +3,9 @@
 GadgetBridge::GadgetBridge(hal::IBleServer& server,
                            ApplicationState& state,
                            PostOffice<MSG::AllMessages>& post_office,
-                           size_t max_line_length)
-    : m_protocol(GetTimerManager(), state, post_office, GetNotifier())
+                           size_t max_line_length,
+                           WeatherForecastLimits forecast_limits)
+    : m_protocol(GetTimerManager(), state, post_office, GetNotifier(), forecast_limits)
     , m_transport(server, m_protocol, GetNotifier(), max_line_length)
 {
 }
