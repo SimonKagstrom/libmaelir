@@ -1,0 +1,367 @@
+#include "ble_server_zephyr.hh"
+
+#include "debug_assert.hh"
+
+#include <algorithm>
+#include <cstdio>
+#include <mutex>
+#include <zephyr/bluetooth/bluetooth.h>
+
+namespace
+{
+
+// The macros (BT_UUID_GATT_PRIMARY etc.) use compound literals, which C++ doesn't allow
+const bt_uuid_16 kPrimaryServiceUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_PRIMARY_VAL};
+const bt_uuid_16 kCharacteristicUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CHRC_VAL};
+const bt_uuid_16 kCccUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CCC_VAL};
+
+// As Espruino, to save power while still being reasonably quick to find
+constexpr auto kAdvertisingIntervalMs = 375;
+
+// The advertising data is 31 bytes, of which the flags take 3 and the name header 2
+constexpr auto kMaxAdvertisedNameLength = 26u;
+
+BleServerZephyr* g_instance;
+
+bt_uuid_128
+ToZephyrUuid(hal::Uuid128Span uuid)
+{
+    // Both are little-endian
+    bt_uuid_128 out {};
+
+    out.uuid.type = BT_UUID_TYPE_128;
+    std::ranges::copy(uuid, out.val);
+
+    return out;
+}
+
+bt_gatt_attr
+MakeAttribute(const bt_uuid* uuid,
+              uint16_t permissions,
+              bt_gatt_attr_read_func_t read,
+              bt_gatt_attr_write_func_t write,
+              const void* user_data)
+{
+    bt_gatt_attr attr {};
+
+    attr.uuid = uuid;
+    attr.read = read;
+    attr.write = write;
+    attr.user_data = const_cast<void*>(user_data);
+    attr.perm = permissions;
+
+    return attr;
+}
+
+} // namespace
+
+BleServerZephyr::BleServerZephyr(std::string device_name)
+    : m_device_name(std::move(device_name))
+{
+    debug_assert(g_instance == nullptr && "only one BleServerZephyr is supported");
+    g_instance = this;
+}
+
+ListenerCookie
+BleServerZephyr::AttachConnectionListener(std::function<void(bool connected)> cb)
+{
+    m_on_connection_changed = std::move(cb);
+
+    return ListenerCookie([this]() { m_on_connection_changed = [](bool) { /* NOP */ }; });
+}
+
+void
+BleServerZephyr::SetServiceUuid128(hal::Uuid128Span service_uuid)
+{
+    m_service_uuid = ToZephyrUuid(service_uuid);
+}
+
+void
+BleServerZephyr::AddWriteGattCharacteristics(hal::Uuid128Span uuid,
+                                             std::function<void(std::span<const uint8_t>)> data_cb)
+{
+    debug_assert(m_attributes.empty() && "characteristics must be added before Start()");
+
+    auto& characteristic = m_characteristics.emplace_back();
+    characteristic.uuid = ToZephyrUuid(uuid);
+    characteristic.declaration.properties = BT_GATT_CHRC_WRITE | BT_GATT_CHRC_WRITE_WITHOUT_RESP;
+    characteristic.on_write = std::move(data_cb);
+}
+
+void
+BleServerZephyr::AddNotifyGattCharacteristics(hal::Uuid128Span uuid)
+{
+    debug_assert(m_attributes.empty() && "characteristics must be added before Start()");
+
+    auto& characteristic = m_characteristics.emplace_back();
+    characteristic.uuid = ToZephyrUuid(uuid);
+    characteristic.declaration.properties = BT_GATT_CHRC_NOTIFY;
+    characteristic.notify = true;
+}
+
+bool
+BleServerZephyr::Notify(hal::Uuid128Span uuid, std::span<const uint8_t> data)
+{
+    if (m_conn == nullptr)
+    {
+        return false;
+    }
+
+    const auto zephyr_uuid = ToZephyrUuid(uuid);
+    auto it = std::ranges::find_if(m_characteristics, [&zephyr_uuid](const auto& c) {
+        return c.notify && bt_uuid_cmp(&c.uuid.uuid, &zephyr_uuid.uuid) == 0;
+    });
+    if (it == m_characteristics.end() || it->value_attribute == nullptr)
+    {
+        return false;
+    }
+
+    while (!data.empty())
+    {
+        // Can change during the connection, so not cached
+        auto max_size = bt_att_get_max_notify_size(m_conn, BT_ATT_CHAN_OPT_NONE);
+        if (max_size <= 0)
+        {
+            return false;
+        }
+
+        auto chunk = data.first(std::min(data.size(), static_cast<size_t>(max_size)));
+        // Blocks until there is a buffer, i.e., paced by the peer
+        if (bt_gatt_notify(m_conn, it->value_attribute, chunk.data(), chunk.size()) != 0)
+        {
+            return false;
+        }
+        data = data.subspan(chunk.size());
+    }
+
+    return true;
+}
+
+void
+BleServerZephyr::Start(IEventNotifier& notifier)
+{
+    // Before the host is enabled, which is what produces events
+    m_notifier = &notifier;
+
+    m_connection_callbacks.connected = OnConnected;
+    m_connection_callbacks.disconnected = OnDisconnected;
+    m_connection_callbacks.recycled = OnRecycled;
+    bt_conn_cb_register(&m_connection_callbacks);
+
+    if (auto err = bt_enable(nullptr); err != 0)
+    {
+        printf("BLE: bt_enable failed: %d\n", err);
+        return;
+    }
+
+    if (auto err = bt_set_name(m_device_name.c_str()); err != 0)
+    {
+        printf("BLE: bt_set_name failed: %d\n", err);
+    }
+
+    RegisterService();
+    StartAdvertising();
+}
+
+std::optional<milliseconds>
+BleServerZephyr::PollEvents()
+{
+    std::vector<Event> events;
+    {
+        std::scoped_lock lock(m_event_mutex);
+        events.swap(m_events);
+    }
+
+    for (auto& event : events)
+    {
+        switch (event.type)
+        {
+        case Event::Type::kConnected:
+            if (m_conn)
+            {
+                bt_conn_unref(m_conn);
+            }
+            m_conn = event.conn;
+            m_on_connection_changed(true);
+            break;
+
+        case Event::Type::kDisconnected:
+            if (event.conn != m_conn)
+            {
+                break;
+            }
+            // Recycles the connection object, after which advertising can be restarted
+            bt_conn_unref(m_conn);
+            m_conn = nullptr;
+            m_on_connection_changed(false);
+            break;
+
+        case Event::Type::kRecycled:
+            if (m_conn == nullptr)
+            {
+                StartAdvertising();
+            }
+            break;
+
+        case Event::Type::kData:
+            event.characteristic->on_write(event.data);
+            break;
+        }
+    }
+
+    // PushEvent notifies instead
+    return std::nullopt;
+}
+
+void
+BleServerZephyr::OnConnected(bt_conn* conn, uint8_t err)
+{
+    if (err != 0)
+    {
+        printf("BLE: Connection failed: 0x%02x\n", err);
+        return;
+    }
+
+    printf("BLE: Connected\n");
+    g_instance->PushEvent({.conn = bt_conn_ref(conn), .type = Event::Type::kConnected});
+}
+
+void
+BleServerZephyr::OnDisconnected(bt_conn* conn, uint8_t reason)
+{
+    printf("BLE: Disconnected: 0x%02x\n", reason);
+    g_instance->PushEvent({.conn = conn, .type = Event::Type::kDisconnected});
+}
+
+void
+BleServerZephyr::OnRecycled()
+{
+    g_instance->PushEvent({.type = Event::Type::kRecycled});
+}
+
+ssize_t
+BleServerZephyr::OnWrite(bt_conn* conn,
+                         const bt_gatt_attr* attr,
+                         const void* buf,
+                         uint16_t len,
+                         uint16_t offset,
+                         uint8_t flags)
+{
+    if (offset != 0)
+    {
+        return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+    }
+
+    const auto data = static_cast<const uint8_t*>(buf);
+    g_instance->PushEvent({
+        .data = std::vector<uint8_t>(data, data + len),
+        .characteristic = static_cast<const Characteristic*>(attr->user_data),
+        .type = Event::Type::kData,
+    });
+
+    return len;
+}
+
+void
+BleServerZephyr::PushEvent(Event event)
+{
+    {
+        std::scoped_lock lock(m_event_mutex);
+        m_events.push_back(std::move(event));
+    }
+
+    m_notifier->Notify();
+}
+
+void
+BleServerZephyr::RegisterService()
+{
+    // The service declaration, then the declaration and value of each characteristic, and the
+    // CCC descriptor for notify characteristics
+    m_attributes.reserve(1 + m_characteristics.size() * 3);
+    m_attributes.push_back(MakeAttribute(&kPrimaryServiceUuid.uuid,
+                                         BT_GATT_PERM_READ,
+                                         bt_gatt_attr_read_service,
+                                         nullptr,
+                                         &m_service_uuid.uuid));
+
+    // Pointers into m_attributes are taken after it's complete
+    std::vector<size_t> value_indices;
+    for (auto& characteristic : m_characteristics)
+    {
+        characteristic.declaration.uuid = &characteristic.uuid.uuid;
+        m_attributes.push_back(MakeAttribute(&kCharacteristicUuid.uuid,
+                                             BT_GATT_PERM_READ,
+                                             bt_gatt_attr_read_chrc,
+                                             nullptr,
+                                             &characteristic.declaration));
+
+        value_indices.push_back(m_attributes.size());
+        if (characteristic.notify)
+        {
+            m_attributes.push_back(MakeAttribute(
+                &characteristic.uuid.uuid, BT_GATT_PERM_NONE, nullptr, nullptr, &characteristic));
+            m_attributes.push_back(MakeAttribute(&kCccUuid.uuid,
+                                                 BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+                                                 bt_gatt_attr_read_ccc,
+                                                 bt_gatt_attr_write_ccc,
+                                                 &characteristic.ccc));
+        }
+        else
+        {
+            m_attributes.push_back(MakeAttribute(
+                &characteristic.uuid.uuid, BT_GATT_PERM_WRITE, nullptr, OnWrite, &characteristic));
+        }
+    }
+
+    for (size_t i = 0; i < m_characteristics.size(); i++)
+    {
+        m_characteristics[i].value_attribute = &m_attributes[value_indices[i]];
+    }
+
+    m_service.attrs = m_attributes.data();
+    m_service.attr_count = m_attributes.size();
+    if (auto err = bt_gatt_service_register(&m_service); err != 0)
+    {
+        printf("BLE: Service registration failed: %d\n", err);
+    }
+}
+
+void
+BleServerZephyr::StartAdvertising()
+{
+    static constexpr uint8_t kFlags = BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR;
+
+    const auto name_length =
+        std::min(static_cast<uint32_t>(m_device_name.size()), kMaxAdvertisedNameLength);
+    const bt_data advertising[] = {
+        {BT_DATA_FLAGS, sizeof(kFlags), &kFlags},
+        {static_cast<uint8_t>(name_length == m_device_name.size() ? BT_DATA_NAME_COMPLETE
+                                                                  : BT_DATA_NAME_SHORTENED),
+         static_cast<uint8_t>(name_length),
+         reinterpret_cast<const uint8_t*>(m_device_name.data())},
+    };
+    // Both don't fit in the advertising data, and Gadgetbridge identifies devices by name
+    const bt_data scan_response[] = {
+        {BT_DATA_UUID128_ALL, sizeof(m_service_uuid.val), m_service_uuid.val},
+    };
+
+    bt_le_adv_param parameters {};
+    parameters.id = BT_ID_DEFAULT;
+    parameters.options = BT_LE_ADV_OPT_CONN;
+    parameters.interval_min = BT_GAP_MS_TO_ADV_INTERVAL(kAdvertisingIntervalMs);
+    parameters.interval_max = BT_GAP_MS_TO_ADV_INTERVAL(kAdvertisingIntervalMs);
+
+    if (auto err = bt_le_adv_start(&parameters,
+                                   advertising,
+                                   std::size(advertising),
+                                   scan_response,
+                                   std::size(scan_response));
+        err != 0)
+    {
+        printf("BLE: Advertising failed: %d\n", err);
+        return;
+    }
+
+    printf("BLE: Advertising as '%s'\n", m_device_name.c_str());
+}
