@@ -99,7 +99,8 @@ PRIVATE
     -w
 )
 
-if ("${IDF_TARGET}" STREQUAL "")
+get_property(SUPPORTS_SHARED GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
+if (SUPPORTS_SHARED)
     # Build as shared for host, since this otherwise conflicts with libz
     set(LIB_TYPE SHARED)
     message("Building pngdec_zlib as shared library, to avoid host conflicts")
