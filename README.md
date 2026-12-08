@@ -4,6 +4,18 @@ qt builds. It's used by https://github.com/SimonKagstrom/maelir and
 https://github.com/SimonKagstrom/radbuzz currently, but maybe others in the
 future.
 
+## Dependencies
+The CMake helpers in `cmake/` run tools, found in `PATH` at build time:
+
+* `lv_font_conv` (`npm i lv_font_conv -g`): font conversion
+* Python 3 with these packages (`pip3 install jinja2 pyyaml fonttools pillow`):
+  - `jinja2`: application state and state machine generation
+  - `pyyaml`: application state generation
+  - `fonttools`: icon fonts
+  - `pillow`: images converted to source
+
+`python3` is whichever comes first in `PATH`, e.g., an activated venv.
+
 ## Building
 Only the unit tests can be built separately:
 
