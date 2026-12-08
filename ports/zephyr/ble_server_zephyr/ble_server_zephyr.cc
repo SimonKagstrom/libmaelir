@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
+#include <ranges>
 #include <zephyr/bluetooth/bluetooth.h>
 
 namespace
@@ -96,6 +97,7 @@ BleServerZephyr::AddNotifyGattCharacteristics(hal::Uuid128Span uuid)
     auto& characteristic = m_characteristics.emplace_back();
     characteristic.uuid = ToZephyrUuid(uuid);
     characteristic.declaration.properties = BT_GATT_CHRC_NOTIFY;
+    characteristic.ccc.cfg_changed = OnCccChanged;
     characteristic.notify = true;
 }
 
@@ -182,7 +184,18 @@ BleServerZephyr::PollEvents()
                 bt_conn_unref(m_conn);
             }
             m_conn = event.conn;
-            m_on_connection_changed(true);
+            // Already subscribed if restored from a bond, or without notify characteristics
+            if (IsSubscribed())
+            {
+                ReportConnection(true);
+            }
+            break;
+
+        case Event::Type::kSubscriptionChanged:
+            if (m_conn && IsSubscribed())
+            {
+                ReportConnection(true);
+            }
             break;
 
         case Event::Type::kDisconnected:
@@ -193,7 +206,7 @@ BleServerZephyr::PollEvents()
             // Recycles the connection object, after which advertising can be restarted
             bt_conn_unref(m_conn);
             m_conn = nullptr;
-            m_on_connection_changed(false);
+            ReportConnection(false);
             break;
 
         case Event::Type::kRecycled:
@@ -211,6 +224,30 @@ BleServerZephyr::PollEvents()
 
     // PushEvent notifies instead
     return std::nullopt;
+}
+
+bool
+BleServerZephyr::IsSubscribed() const
+{
+    auto notify_characteristics =
+        m_characteristics | std::views::filter([](const auto& c) { return c.notify; });
+
+    return std::ranges::empty(notify_characteristics) ||
+           std::ranges::any_of(notify_characteristics, [this](const auto& c) {
+               return bt_gatt_is_subscribed(m_conn, c.value_attribute, BT_GATT_CCC_NOTIFY);
+           });
+}
+
+void
+BleServerZephyr::ReportConnection(bool connected)
+{
+    if (connected == m_connection_reported)
+    {
+        return;
+    }
+
+    m_connection_reported = connected;
+    m_on_connection_changed(connected);
 }
 
 void
@@ -237,6 +274,13 @@ void
 BleServerZephyr::OnRecycled()
 {
     g_instance->PushEvent({.type = Event::Type::kRecycled});
+}
+
+void
+BleServerZephyr::OnCccChanged(const bt_gatt_attr*, uint16_t value)
+{
+    printf("BLE: Notifications %s\n", (value & BT_GATT_CCC_NOTIFY) ? "enabled" : "disabled");
+    g_instance->PushEvent({.type = Event::Type::kSubscriptionChanged});
 }
 
 ssize_t

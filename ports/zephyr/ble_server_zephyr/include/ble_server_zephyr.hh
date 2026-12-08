@@ -59,6 +59,7 @@ private:
             kConnected,
             kDisconnected,
             kRecycled,
+            kSubscriptionChanged,
             kData,
         };
 
@@ -73,6 +74,7 @@ private:
     static void OnConnected(bt_conn* conn, uint8_t err);
     static void OnDisconnected(bt_conn* conn, uint8_t reason);
     static void OnRecycled();
+    static void OnCccChanged(const bt_gatt_attr* attr, uint16_t value);
     static ssize_t OnWrite(bt_conn* conn,
                            const bt_gatt_attr* attr,
                            const void* buf,
@@ -83,6 +85,10 @@ private:
 
     void RegisterService();
     void StartAdvertising();
+
+    // Notifications fail until the peer has subscribed, so connected is reported first then
+    bool IsSubscribed() const;
+    void ReportConnection(bool connected);
 
     const std::string m_device_name;
 
@@ -95,6 +101,7 @@ private:
 
     // Only used from PollEvents() and Notify(), i.e., the BLE handler thread
     bt_conn* m_conn {nullptr};
+    bool m_connection_reported {false};
 
     // Set before the Bluetooth host is enabled
     IEventNotifier* m_notifier {nullptr};

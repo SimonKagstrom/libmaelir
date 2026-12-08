@@ -18,6 +18,12 @@ class IBleServer
 public:
     virtual ~IBleServer() = default;
 
+    /**
+     * @brief Get notified when a peer connects or disconnects
+     *
+     * Connected is reported once the peer can receive notifications, i.e., when it has
+     * subscribed to a notify characteristic (if there are any).
+     */
     virtual ListenerCookie
     AttachConnectionListener(std::function<void(bool connected)> cb) = 0;
 
