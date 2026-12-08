@@ -49,6 +49,7 @@ add_executable(unittest_libmaelir
     test_opportunistic_scheduler.cc
     test_painter.cc
     test_power_lock.cc
+    test_pwm_display_brightness.cc
     test_job_pool_thread.cc
     test_listener_cookie.cc
     test_shared_ptr.cc
@@ -74,6 +75,7 @@ target_link_libraries(unittest_libmaelir
     os_unittest
     painter
     post_office
+    pwm_display_brightness
     timer_manager
     trompeloeil::trompeloeil
     unittest_messages
