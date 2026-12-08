@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hal/i_power_control.hh"
 #include "hal/i_row_display.hh"
 
 #include <array>
@@ -16,8 +17,11 @@
  *
  * Each colour is taken from the top bit of its RGB565 component. Written rows are kept in a packed
  * frame (~12 KB), and only those which changed are sent, on Flip().
+ *
+ * Suspend() keeps the image, but lowers EXTCOMIN to the spec minimum (1 Hz) for a static display
+ * with the backlight off. Resume() restores the devicetree rate.
  */
-class DisplayLpm013m126 : public hal::IRowDisplay
+class DisplayLpm013m126 : public hal::WithPowerControl<hal::IRowDisplay>
 {
 public:
     /**
@@ -41,6 +45,9 @@ public:
     /// @brief Send the rows changed since the last Flip()
     void Flip() final;
 
+    void Suspend() final;
+    void Resume() final;
+
 private:
     static constexpr auto kWidth = 176;
     static constexpr auto kHeight = 176;
@@ -51,8 +58,11 @@ private:
     static constexpr auto kTrailerBytes = 2;
     // Every other row changed, plus the trailer
     static constexpr auto kMaxSpiBuffers = (kHeight + 1) / 2 + 1;
+    // fEXTCOMIN min, and the spec's power consumption condition (COM 0.5 Hz)
+    static constexpr uint32_t kSuspendedPeriod = PWM_HZ(1);
 
     void SetActive(bool active) final;
+    void SetExtcominPeriod(uint32_t period);
 
     const spi_dt_spec m_spi;
     const gpio_dt_spec m_disp;

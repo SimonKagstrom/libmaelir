@@ -47,8 +47,7 @@ DisplayLpm013m126::DisplayLpm013m126(const spi_dt_spec& spi,
     [[maybe_unused]] auto rv = spi_write_dt(&m_spi, &buffer_set);
     __ASSERT(rv == 0, "LCD SPI write failed: %d", rv);
 
-    rv = pwm_set_dt(&m_extcomin, m_extcomin.period, m_extcomin.period / 2);
-    __ASSERT(rv == 0, "LCD EXTCOMIN failed: %d", rv);
+    SetExtcominPeriod(m_extcomin.period);
 }
 
 DisplayLpm013m126::~DisplayLpm013m126()
@@ -125,7 +124,27 @@ DisplayLpm013m126::Flip()
 }
 
 void
+DisplayLpm013m126::Suspend()
+{
+    SetExtcominPeriod(kSuspendedPeriod);
+}
+
+void
+DisplayLpm013m126::Resume()
+{
+    SetExtcominPeriod(m_extcomin.period);
+}
+
+void
 DisplayLpm013m126::SetActive(bool active)
 {
     gpio_pin_set_dt(&m_disp, active);
+}
+
+void
+DisplayLpm013m126::SetExtcominPeriod(uint32_t period)
+{
+    // Only the rising edges invert VCOM (the high width must be >= 2 us)
+    [[maybe_unused]] auto rv = pwm_set_dt(&m_extcomin, period, period / 2);
+    __ASSERT(rv == 0, "LCD EXTCOMIN failed: %d", rv);
 }
