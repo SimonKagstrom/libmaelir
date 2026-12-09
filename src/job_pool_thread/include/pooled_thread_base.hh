@@ -36,6 +36,8 @@ public:
 
     void Awake();
 
+    bool AwakeFromIsr();
+
 protected:
     auto StartTimer(
         milliseconds timeout, std::function<std::optional<milliseconds>()> on_timeout = []() {

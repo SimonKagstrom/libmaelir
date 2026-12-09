@@ -177,6 +177,19 @@ PooledThreadBase::Awake()
     job_pool_thread->WakeupPooledThread(this, false);
 }
 
+bool
+PooledThreadBase::AwakeFromIsr()
+{
+    auto job_pool_thread = m_job_pool_thread.load();
+
+    if (job_pool_thread == nullptr)
+    {
+        return false;
+    }
+
+    return job_pool_thread->WakeupPooledThread(this, true);
+}
+
 std::optional<milliseconds>
 PooledThreadBase::RunLoop()
 {
