@@ -3,6 +3,7 @@
 
 add_subdirectory(../.. libmaelir)
 
+add_subdirectory(adc_voltmeter_zephyr)
 add_subdirectory(ble_server_zephyr)
 add_subdirectory(display_lpm013m126)
 add_subdirectory(gpio_zephyr)
