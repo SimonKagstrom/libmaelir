@@ -782,9 +782,9 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
     WHEN("the state of charge changes while disconnected")
     {
-        state.Set<AS::battery_soc>(80);
+        state.Set<AS::battery::soc>(80);
         DoRunLoop();
-        state.Set<AS::battery_soc>(75);
+        state.Set<AS::battery::soc>(75);
         DoRunLoop();
 
         THEN("nothing is sent")
@@ -820,7 +820,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         AND_WHEN("the state of charge changes")
         {
-            state.Set<AS::battery_soc>(75);
+            state.Set<AS::battery::soc>(75);
             DoRunLoop();
 
             THEN("it's sent as a number, like the Bangle.js does")
@@ -831,7 +831,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             AND_WHEN("it's set to the same value again")
             {
                 srv.notified[tx[0]].clear();
-                state.Set<AS::battery_soc>(75);
+                state.Set<AS::battery::soc>(75);
                 DoRunLoop();
 
                 THEN("nothing more is sent")
@@ -843,7 +843,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             AND_WHEN("it changes again")
             {
                 srv.notified[tx[0]].clear();
-                state.Set<AS::battery_soc>(74);
+                state.Set<AS::battery::soc>(74);
                 DoRunLoop();
 
                 THEN("the new value is sent")
@@ -876,11 +876,11 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         AND_WHEN("the state of charge changes to the extremes")
         {
-            state.Set<AS::battery_soc>(100);
+            state.Set<AS::battery::soc>(100);
             DoRunLoop();
-            state.Set<AS::battery_soc>(1);
+            state.Set<AS::battery::soc>(1);
             DoRunLoop();
-            state.Set<AS::battery_soc>(0);
+            state.Set<AS::battery::soc>(0);
             DoRunLoop();
 
             THEN("all are sent, in order")

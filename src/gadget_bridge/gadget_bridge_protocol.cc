@@ -337,7 +337,7 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     : m_timer_manager(timer_manager)
     , m_state(state)
     , m_post_office(post_office)
-    , m_state_listener(m_state.AttachListener<AS::battery_soc, AS::bluetooth_connected>(notifier))
+    , m_state_listener(m_state.AttachListener<AS::battery::soc, AS::bluetooth_connected>(notifier))
     , m_state_cache(m_state)
     , m_forecast_limits(forecast_limits)
 {
@@ -363,8 +363,10 @@ GadgetBridgeProtocol::Poll()
     co.OnNewValue<AS::bluetooth_connected>([this, &co](auto connected) {
           if (connected)
           {
-              Send(
-                  JsonWriter().Add("t", "status").Add("bat", co.Get<AS::battery_soc>()).ToString());
+              Send(JsonWriter()
+                       .Add("t", "status")
+                       .Add("bat", co.Get<AS::battery::soc>())
+                       .ToString());
               RequestWeather();
           }
           else
@@ -373,7 +375,7 @@ GadgetBridgeProtocol::Poll()
               m_navigation_active_timer = nullptr;
               m_state.Set<AS::navigation::active>(false);
           }
-      }).OnNewValue<AS::battery_soc>([this, &co](auto soc) {
+      }).OnNewValue<AS::battery::soc>([this, &co](auto soc) {
         if (co.Get<AS::bluetooth_connected>())
         {
             Send(JsonWriter().Add("t", "status").Add("bat", soc).ToString());
