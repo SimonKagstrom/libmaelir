@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
+#include <cstdio>
 
 // For all input devices, since the device is only known at runtime
 INPUT_CALLBACK_DEFINE_NAMED(nullptr, TouchZephyr::OnInputEvent, nullptr, touch_zephyr);
@@ -30,10 +32,12 @@ ToDisplay(int32_t value, int32_t size)
 
 } // namespace
 
-TouchZephyr::TouchZephyr(const device* touch)
+TouchZephyr::TouchZephyr(const device* touch, const gpio_dt_spec& irq)
     : m_device(touch)
+    , m_irq(irq)
 {
     __ASSERT(device_is_ready(touch), "Touch controller not ready");
+    __ASSERT(gpio_is_ready_dt(&irq), "Touch IRQ GPIO not ready");
 
     [[maybe_unused]] auto previous = g_instance.exchange(this);
     __ASSERT(previous == nullptr, "Only one TouchZephyr at a time");
@@ -74,6 +78,44 @@ TouchZephyr::GetActiveTouchData()
     }
 
     return m_touch_data;
+}
+
+void
+TouchZephyr::Suspend()
+{
+    // Masked first, since the driver resets the controller on each action
+    gpio_pin_interrupt_configure_dt(&m_irq, GPIO_INT_DISABLE);
+
+    // SUSPEND alone is the controller's low-power scan, which still interrupts on touch
+    RunPmAction(PM_DEVICE_ACTION_SUSPEND);
+    RunPmAction(PM_DEVICE_ACTION_TURN_OFF);
+}
+
+void
+TouchZephyr::Resume()
+{
+    RunPmAction(PM_DEVICE_ACTION_TURN_ON);
+    RunPmAction(PM_DEVICE_ACTION_RESUME);
+
+    // Drop what was left from before, e.g., a press without its release
+    Sample sample;
+    while (m_samples.pop(sample))
+    {
+    }
+    m_was_pressed = false;
+
+    gpio_pin_interrupt_configure_dt(&m_irq, GPIO_INT_EDGE_TO_ACTIVE);
+}
+
+void
+TouchZephyr::RunPmAction(pm_device_action action)
+{
+    auto rv = pm_device_action_run(m_device, action);
+
+    if (rv < 0 && rv != -EALREADY)
+    {
+        printf("Touch: PM action %d failed: %d\n", action, rv);
+    }
 }
 
 void

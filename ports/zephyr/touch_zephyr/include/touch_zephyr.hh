@@ -1,11 +1,14 @@
 #pragma once
 
+#include "hal/i_power_control.hh"
 #include "hal/i_touch.hh"
 
 #include <etl/queue_spsc_atomic.h>
 #include <etl/vector.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/input/input.h>
+#include <zephyr/pm/device.h>
 
 /**
  * @brief A single-touch screen from Zephyr's input subsystem (CONFIG_INPUT), e.g. the
@@ -16,22 +19,31 @@
  *
  * One instance at a time. The events come from the input thread, or the driver's work queue with
  * CONFIG_INPUT_MODE_SYNCHRONOUS, and the listener is called from there.
+ *
+ * Suspend() masks the interrupt and turns the controller off through device power management
+ * (CONFIG_PM_DEVICE), so that touches don't wake the CPU. Call it, and Resume(), from the reader's
+ * thread. Both block while the driver resets the controller.
  */
-class TouchZephyr final : public hal::ITouch
+class TouchZephyr final : public hal::WithPowerControl<hal::ITouch>
 {
 public:
     /**
      * @brief Construct from a devicetree input device, e.g. DEVICE_DT_GET(DT_NODELABEL(touch))
      *
      * @param touch the touch controller
+     * @param irq its interrupt pin, e.g. GPIO_DT_SPEC_GET(DT_NODELABEL(touch), irq_gpios)
      */
-    explicit TouchZephyr(const device* touch);
+    TouchZephyr(const device* touch, const gpio_dt_spec& irq);
 
     ~TouchZephyr() final;
 
     ListenerCookie AttachIrqListener(std::function<void()> on_state_changed) final;
 
     std::span<const hal::ITouch::Data> GetActiveTouchData() final;
+
+    void Suspend() final;
+
+    void Resume() final;
 
     /// From the input subsystem, for all devices
     static void OnInputEvent(input_event* event, void* user_data);
@@ -49,7 +61,10 @@ private:
     // In the input thread
     void HandleEvent(const input_event& event);
 
+    void RunPmAction(pm_device_action action);
+
     const device* m_device;
+    const gpio_dt_spec m_irq;
 
     // Built up from the events until a sync. In the input thread
     Sample m_current {};
