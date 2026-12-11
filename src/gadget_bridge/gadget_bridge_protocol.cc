@@ -337,7 +337,8 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     : m_timer_manager(timer_manager)
     , m_state(state)
     , m_post_office(post_office)
-    , m_state_listener(m_state.AttachListener<AS::battery::soc, AS::bluetooth_connected>(notifier))
+    // Not battery::soc: it would wake us often, so it's sent along with something else instead
+    , m_state_listener(m_state.AttachListener<AS::battery::charging, AS::bluetooth_connected>(notifier))
     , m_state_cache(m_state)
     , m_forecast_limits(forecast_limits)
 {
@@ -345,6 +346,17 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
                                         MSG::decline_call,
                                         MSG::hangup_call,
                                         MSG::user_dismissed_message>(notifier);
+}
+
+void
+GadgetBridgeProtocol::SendStatus(uint8_t soc, bool charging)
+{
+    // Gadgetbridge reads "chg" with getInt(), so 0/1 rather than a JSON bool
+    Send(JsonWriter()
+             .Add("t", "status")
+             .Add("bat", soc)
+             .Add("chg", charging ? 1 : 0)
+             .ToString());
 }
 
 void
@@ -359,15 +371,13 @@ GadgetBridgeProtocol::Poll()
 {
     // On changes, and on connect since the phone doesn't remember it
     auto& co = m_state_cache.Pull();
+    auto just_connected = false;
+    auto battery_changed = false;
 
-    co.OnNewValue<AS::bluetooth_connected>([this, &co](auto connected) {
+    co.OnNewValue<AS::bluetooth_connected>([this, &just_connected](auto connected) {
           if (connected)
           {
-              Send(JsonWriter()
-                       .Add("t", "status")
-                       .Add("bat", co.Get<AS::battery::soc>())
-                       .ToString());
-              RequestWeather();
+              just_connected = true;
           }
           else
           {
@@ -375,12 +385,19 @@ GadgetBridgeProtocol::Poll()
               m_navigation_active_timer = nullptr;
               m_state.Set<AS::navigation::active>(false);
           }
-      }).OnNewValue<AS::battery::soc>([this, &co](auto soc) {
-        if (co.Get<AS::bluetooth_connected>())
-        {
-            Send(JsonWriter().Add("t", "status").Add("bat", soc).ToString());
-        }
-    });
+      })
+        .OnNewValue<AS::battery::soc>([&battery_changed](auto) { battery_changed = true; })
+        .OnNewValue<AS::battery::charging>([&battery_changed](auto) { battery_changed = true; });
+
+    // Once, also when several of them changed in the same pull
+    if ((just_connected || battery_changed) && co.Get<AS::bluetooth_connected>())
+    {
+        SendStatus(co.Get<AS::battery::soc>(), co.Get<AS::battery::charging>());
+    }
+    if (just_connected)
+    {
+        RequestWeather();
+    }
 
 
     m_mailbox->Collect()

@@ -800,7 +800,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             THEN("only the latest value is sent")
             {
                 CHECK(srv.notified[tx[0]] ==
-                      std::string("{\"t\":\"status\",\"bat\":75}\r\n") + kWeatherRequest);
+                      std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") + kWeatherRequest);
             }
         }
     }
@@ -813,48 +813,48 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
         THEN("the state of charge is sent, also when not yet known")
         {
             CHECK(srv.notified[tx[0]] ==
-                  std::string("{\"t\":\"status\",\"bat\":0}\r\n") + kWeatherRequest);
+                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
         }
 
         srv.notified[tx[0]].clear();
 
-        AND_WHEN("the state of charge changes")
+        AND_WHEN("only the state of charge changes")
         {
+            state.Set<AS::battery::soc>(100);
+            DoRunLoop();
             state.Set<AS::battery::soc>(75);
             DoRunLoop();
 
-            THEN("it's sent as a number, like the Bangle.js does")
+            THEN("it doesn't wake the thread, so nothing is sent")
             {
-                REQUIRE(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75}\r\n");
+                CHECK(srv.notified[tx[0]] == "");
             }
 
-            AND_WHEN("it's set to the same value again")
+            AND_WHEN("something else wakes it")
             {
-                srv.notified[tx[0]].clear();
-                state.Set<AS::battery::soc>(75);
+                state.Set<AS::battery::charging>(true);
                 DoRunLoop();
 
-                THEN("nothing more is sent")
+                THEN("the latest value goes along, as a number like the Bangle.js does")
                 {
-                    CHECK(srv.notified[tx[0]] == "");
+                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75,\"chg\":1}\r\n");
+                }
+
+                AND_WHEN("it's woken again with the same state of charge")
+                {
+                    srv.notified[tx[0]].clear();
+                    state.Set<AS::battery::charging>(true);
+                    DoRunLoop();
+
+                    THEN("nothing more is sent")
+                    {
+                        CHECK(srv.notified[tx[0]] == "");
+                    }
                 }
             }
 
-            AND_WHEN("it changes again")
+            AND_WHEN("the phone reconnects")
             {
-                srv.notified[tx[0]].clear();
-                state.Set<AS::battery::soc>(74);
-                DoRunLoop();
-
-                THEN("the new value is sent")
-                {
-                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":74}\r\n");
-                }
-            }
-
-            AND_WHEN("the phone reconnects, with the same state of charge")
-            {
-                srv.notified[tx[0]].clear();
                 state.Set<AS::bluetooth_connected>(false);
                 DoRunLoop();
 
@@ -866,29 +866,59 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
                 state.Set<AS::bluetooth_connected>(true);
                 DoRunLoop();
 
-                THEN("it's sent again on the connect")
+                THEN("the latest value is sent on the connect")
                 {
                     CHECK(srv.notified[tx[0]] ==
-                          std::string("{\"t\":\"status\",\"bat\":75}\r\n") + kWeatherRequest);
+                          std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") +
+                              kWeatherRequest);
                 }
             }
         }
+    }
+}
 
-        AND_WHEN("the state of charge changes to the extremes")
+TEST_CASE_FIXTURE(Fixture, "the charging state is sent to Gadgetbridge")
+{
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    state.Set<AS::battery::soc>(50);
+    state.Set<AS::bluetooth_connected>(true);
+    DoRunLoop();
+    srv.notified[tx[0]].clear();
+
+    WHEN("charging starts")
+    {
+        state.Set<AS::battery::charging>(true);
+        DoRunLoop();
+
+        THEN("it's sent as 1, like the Bangle.js does")
         {
-            state.Set<AS::battery::soc>(100);
-            DoRunLoop();
-            state.Set<AS::battery::soc>(1);
-            DoRunLoop();
-            state.Set<AS::battery::soc>(0);
+            CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":50,\"chg\":1}\r\n");
+        }
+
+        AND_WHEN("charging stops")
+        {
+            srv.notified[tx[0]].clear();
+            state.Set<AS::battery::charging>(false);
             DoRunLoop();
 
-            THEN("all are sent, in order")
+            THEN("it's sent as 0")
             {
-                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":100}\r\n"
-                                             "{\"t\":\"status\",\"bat\":1}\r\n"
-                                             "{\"t\":\"status\",\"bat\":0}\r\n");
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":50,\"chg\":0}\r\n");
             }
+        }
+    }
+
+    WHEN("charging starts and the state of charge changes at the same time")
+    {
+        state.Set<AS::battery::charging>(true);
+        state.Set<AS::battery::soc>(51);
+        DoRunLoop();
+
+        THEN("a single status is sent")
+        {
+            CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":51,\"chg\":1}\r\n");
         }
     }
 }

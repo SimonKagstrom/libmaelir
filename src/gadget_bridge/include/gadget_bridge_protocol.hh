@@ -79,6 +79,7 @@ private:
     void HandleNotificationRemoval(const JsonObject& json);
     void HandleWeather(const JsonObject& json);
     void RequestWeather();
+    void SendStatus(uint8_t soc, bool charging);
     void SendCallControl(std::string_view command);
     void Send(std::string json);
 
@@ -89,7 +90,7 @@ private:
     PostOffice<MSG::AllMessages>& m_post_office;
 
     ListenerCookie m_state_listener;
-    ApplicationState::PartialReadOnlyCache<AS::battery::soc, AS::bluetooth_connected> m_state_cache;
+    ApplicationState::PartialReadOnlyCache<AS::battery::soc, AS::battery::charging, AS::bluetooth_connected> m_state_cache;
 
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
     os::TimerHandle m_navigation_active_timer;
