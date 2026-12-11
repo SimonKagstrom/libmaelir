@@ -818,43 +818,43 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         srv.notified[tx[0]].clear();
 
-        AND_WHEN("only the state of charge changes")
+        AND_WHEN("the state of charge changes")
         {
-            state.Set<AS::battery::soc>(100);
-            DoRunLoop();
             state.Set<AS::battery::soc>(75);
             DoRunLoop();
 
-            THEN("it doesn't wake the thread, so nothing is sent")
+            THEN("it's sent as a number, like the Bangle.js does")
             {
-                CHECK(srv.notified[tx[0]] == "");
+                REQUIRE(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n");
             }
 
-            AND_WHEN("something else wakes it")
+            AND_WHEN("it's set to the same value again")
             {
-                state.Set<AS::battery::charging>(true);
+                srv.notified[tx[0]].clear();
+                state.Set<AS::battery::soc>(75);
                 DoRunLoop();
 
-                THEN("the latest value goes along, as a number like the Bangle.js does")
+                THEN("nothing more is sent")
                 {
-                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":75,\"chg\":1}\r\n");
-                }
-
-                AND_WHEN("it's woken again with the same state of charge")
-                {
-                    srv.notified[tx[0]].clear();
-                    state.Set<AS::battery::charging>(true);
-                    DoRunLoop();
-
-                    THEN("nothing more is sent")
-                    {
-                        CHECK(srv.notified[tx[0]] == "");
-                    }
+                    CHECK(srv.notified[tx[0]] == "");
                 }
             }
 
-            AND_WHEN("the phone reconnects")
+            AND_WHEN("it changes again")
             {
+                srv.notified[tx[0]].clear();
+                state.Set<AS::battery::soc>(74);
+                DoRunLoop();
+
+                THEN("the new value is sent")
+                {
+                    CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":74,\"chg\":0}\r\n");
+                }
+            }
+
+            AND_WHEN("the phone reconnects, with the same state of charge")
+            {
+                srv.notified[tx[0]].clear();
                 state.Set<AS::bluetooth_connected>(false);
                 DoRunLoop();
 
@@ -866,12 +866,29 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
                 state.Set<AS::bluetooth_connected>(true);
                 DoRunLoop();
 
-                THEN("the latest value is sent on the connect")
+                THEN("it's sent again on the connect")
                 {
                     CHECK(srv.notified[tx[0]] ==
                           std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") +
                               kWeatherRequest);
                 }
+            }
+        }
+
+        AND_WHEN("the state of charge changes to the extremes")
+        {
+            state.Set<AS::battery::soc>(100);
+            DoRunLoop();
+            state.Set<AS::battery::soc>(1);
+            DoRunLoop();
+            state.Set<AS::battery::soc>(0);
+            DoRunLoop();
+
+            THEN("all are sent, in order")
+            {
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"status\",\"bat\":100,\"chg\":0}\r\n"
+                                             "{\"t\":\"status\",\"bat\":1,\"chg\":0}\r\n"
+                                             "{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n");
             }
         }
     }

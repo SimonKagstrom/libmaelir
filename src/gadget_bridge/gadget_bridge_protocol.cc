@@ -337,8 +337,9 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     : m_timer_manager(timer_manager)
     , m_state(state)
     , m_post_office(post_office)
-    // Not battery::soc: it would wake us often, so it's sent along with something else instead
-    , m_state_listener(m_state.AttachListener<AS::battery::charging, AS::bluetooth_connected>(notifier))
+    , m_state_listener(
+          m_state.AttachListener<AS::battery::charging, AS::battery::soc, AS::bluetooth_connected>(
+              notifier))
     , m_state_cache(m_state)
     , m_forecast_limits(forecast_limits)
 {
@@ -352,11 +353,7 @@ void
 GadgetBridgeProtocol::SendStatus(uint8_t soc, bool charging)
 {
     // Gadgetbridge reads "chg" with getInt(), so 0/1 rather than a JSON bool
-    Send(JsonWriter()
-             .Add("t", "status")
-             .Add("bat", soc)
-             .Add("chg", charging ? 1 : 0)
-             .ToString());
+    Send(JsonWriter().Add("t", "status").Add("bat", soc).Add("chg", charging ? 1 : 0).ToString());
 }
 
 void
