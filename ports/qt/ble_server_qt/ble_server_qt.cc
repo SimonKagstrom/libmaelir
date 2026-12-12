@@ -116,6 +116,14 @@ BleServerQt::Start(IEventNotifier& notifier)
         this, [this]() { RequestPermissionAndSetup(); }, Qt::QueuedConnection);
 }
 
+void
+BleServerQt::SetEnabled(bool enabled)
+{
+    // After the setup in Start(), since both are queued
+    QMetaObject::invokeMethod(
+        this, [this, enabled]() { ApplyEnabled(enabled); }, Qt::QueuedConnection);
+}
+
 std::optional<milliseconds>
 BleServerQt::PollEvents()
 {
@@ -199,14 +207,26 @@ BleServerQt::SetupPeripheral()
 
     connect(m_controller, &QLowEnergyController::connected, this, [this]() {
         qInfo("BLE: Connected to %s", qPrintable(m_controller->remoteAddress().toString()));
+        if (!m_enabled)
+        {
+            // Connected while advertising was being stopped
+            m_controller->disconnectFromDevice();
+            return;
+        }
         m_connected = true;
         PushEvent({true, {}, {}});
     });
     connect(m_controller, &QLowEnergyController::disconnected, this, [this]() {
         qInfo("BLE: Disconnected");
-        m_connected = false;
-        PushEvent({false, {}, {}});
-        StartAdvertising();
+        if (m_connected)
+        {
+            m_connected = false;
+            PushEvent({false, {}, {}});
+        }
+        if (m_enabled)
+        {
+            StartAdvertising();
+        }
     });
     connect(m_controller,
             &QLowEnergyController::errorOccurred,
@@ -217,7 +237,52 @@ BleServerQt::SetupPeripheral()
                          qPrintable(m_controller->errorString()));
             });
 
-    StartAdvertising();
+    if (m_enabled)
+    {
+        StartAdvertising();
+    }
+}
+
+void
+BleServerQt::ApplyEnabled(bool enabled)
+{
+    if (enabled == m_enabled)
+    {
+        return;
+    }
+
+    m_enabled = enabled;
+    qInfo("BLE: %s", enabled ? "Enabled" : "Disabled");
+    // Not set up yet (or failed), which then advertises if enabled
+    if (m_controller == nullptr)
+    {
+        return;
+    }
+
+    switch (m_controller->state())
+    {
+    case QLowEnergyController::AdvertisingState:
+        if (!enabled)
+        {
+            m_controller->stopAdvertising();
+        }
+        break;
+    case QLowEnergyController::ConnectedState:
+        if (!enabled)
+        {
+            // Reported, and advertising restarted if enabled again, when disconnected
+            m_controller->disconnectFromDevice();
+        }
+        break;
+    case QLowEnergyController::UnconnectedState:
+        if (enabled)
+        {
+            StartAdvertising();
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 void

@@ -36,6 +36,7 @@ public:
     bool Notify(hal::Uuid128Span uuid, std::span<const uint8_t> data) final;
 
     void Start(IEventNotifier& notifier) final;
+    void SetEnabled(bool enabled) final;
     std::optional<milliseconds> PollEvents() final;
 
 private:
@@ -85,6 +86,7 @@ private:
 
     void RegisterService();
     void StartAdvertising();
+    void StopAdvertising();
 
     // Notifications fail until the peer has subscribed, so connected is reported first then
     bool IsSubscribed() const;
@@ -99,9 +101,12 @@ private:
     bt_gatt_service m_service {};
     bt_conn_cb m_connection_callbacks {};
 
-    // Only used from PollEvents() and Notify(), i.e., the BLE handler thread
+    // Only used from the BLE handler thread
     bt_conn* m_conn {nullptr};
     bool m_connection_reported {false};
+    bool m_started {false};
+    bool m_enabled {true};
+    bool m_advertising {false};
 
     // Set before the Bluetooth host is enabled
     IEventNotifier* m_notifier {nullptr};

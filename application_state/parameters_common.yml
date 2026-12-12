@@ -7,8 +7,12 @@ parameters:
   wifi_connected:
     type: bool
 
-  bluetooth_connected:
-    type: bool
+  bluetooth:
+    enabled:
+      type: bool
+
+    connected:
+      type: bool
 
   gps_status:
     type: enum GpsStatus

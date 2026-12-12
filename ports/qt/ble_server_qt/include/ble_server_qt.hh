@@ -38,6 +38,7 @@ public:
     bool Notify(hal::Uuid128Span uuid, std::span<const uint8_t> data) final;
 
     void Start(IEventNotifier& notifier) final;
+    void SetEnabled(bool enabled) final;
     std::optional<milliseconds> PollEvents() final;
 
 private:
@@ -58,6 +59,7 @@ private:
     // Called in the GUI thread
     void RequestPermissionAndSetup();
     void SetupPeripheral();
+    void ApplyEnabled(bool enabled);
     void StartAdvertising();
     void SendNotification(const QBluetoothUuid& uuid, const QByteArray& data);
     void PushEvent(Event event);
@@ -71,6 +73,8 @@ private:
     QLowEnergyService* m_service {nullptr};
 
     std::atomic_bool m_connected {false};
+    // Only used in the GUI thread
+    bool m_enabled {true};
     // Set from the BLE handler thread, used from the GUI thread
     std::atomic<IEventNotifier*> m_notifier {nullptr};
     std::mutex m_event_mutex;

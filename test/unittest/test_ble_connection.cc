@@ -30,7 +30,7 @@ TEST_CASE_FIXTURE(Fixture, "the BLE connection state is tracked")
 {
     ble_pool.Start("ble");
     RunLoopWhileReady();
-    REQUIRE(state.Get<AS::bluetooth_connected>() == false);
+    REQUIRE(state.Get<AS::bluetooth::connected>() == false);
 
     WHEN("the phone connects")
     {
@@ -39,7 +39,7 @@ TEST_CASE_FIXTURE(Fixture, "the BLE connection state is tracked")
 
         THEN("the state is updated")
         {
-            CHECK(state.Get<AS::bluetooth_connected>() == true);
+            CHECK(state.Get<AS::bluetooth::connected>() == true);
         }
 
         AND_WHEN("it disconnects")
@@ -49,8 +49,52 @@ TEST_CASE_FIXTURE(Fixture, "the BLE connection state is tracked")
 
             THEN("the state is updated again")
             {
-                CHECK(state.Get<AS::bluetooth_connected>() == false);
+                CHECK(state.Get<AS::bluetooth::connected>() == false);
             }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the BLE server is enabled by the application state")
+{
+    GIVEN("BLE enabled at startup")
+    {
+        ble_pool.Start("ble");
+        RunLoopWhileReady();
+        REQUIRE(srv.enabled_at_start == true);
+
+        WHEN("it's disabled")
+        {
+            state.Set<AS::bluetooth::enabled>(false);
+            RunLoopWhileReady();
+
+            THEN("the server is disabled")
+            {
+                CHECK(srv.enabled == false);
+            }
+
+            AND_WHEN("it's enabled again")
+            {
+                state.Set<AS::bluetooth::enabled>(true);
+                RunLoopWhileReady();
+
+                THEN("the server is enabled")
+                {
+                    CHECK(srv.enabled == true);
+                }
+            }
+        }
+    }
+
+    GIVEN("BLE disabled at startup")
+    {
+        state.Set<AS::bluetooth::enabled>(false);
+        ble_pool.Start("ble");
+        RunLoopWhileReady();
+
+        THEN("the server is disabled before it starts")
+        {
+            CHECK(srv.enabled_at_start == false);
         }
     }
 }

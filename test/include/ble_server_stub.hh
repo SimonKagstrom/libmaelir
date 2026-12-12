@@ -34,6 +34,9 @@ public:
     std::optional<milliseconds> poll_interval;
     unsigned polls {0};
     IEventNotifier* notifier {nullptr};
+    bool enabled {true};
+    // SetEnabled() before Start()
+    std::optional<bool> enabled_at_start;
 
 private:
     ListenerCookie AttachConnectionListener(std::function<void(bool connected)> cb) final
@@ -68,6 +71,12 @@ private:
     void Start(IEventNotifier& event_notifier) final
     {
         notifier = &event_notifier;
+        enabled_at_start = enabled;
+    }
+
+    void SetEnabled(bool on) final
+    {
+        enabled = on;
     }
 
     std::optional<milliseconds> PollEvents() final

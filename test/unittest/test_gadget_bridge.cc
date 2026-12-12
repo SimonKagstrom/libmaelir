@@ -794,7 +794,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         AND_WHEN("the phone connects")
         {
-            state.Set<AS::bluetooth_connected>(true);
+            state.Set<AS::bluetooth::connected>(true);
             DoRunLoop();
 
             THEN("only the latest value is sent")
@@ -807,7 +807,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
     WHEN("the phone is connected")
     {
-        state.Set<AS::bluetooth_connected>(true);
+        state.Set<AS::bluetooth::connected>(true);
         DoRunLoop();
 
         THEN("the state of charge is sent, also when not yet known")
@@ -855,7 +855,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             AND_WHEN("the phone reconnects, with the same state of charge")
             {
                 srv.notified[tx[0]].clear();
-                state.Set<AS::bluetooth_connected>(false);
+                state.Set<AS::bluetooth::connected>(false);
                 DoRunLoop();
 
                 THEN("nothing is sent on the disconnect")
@@ -863,7 +863,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
                     CHECK(srv.notified[tx[0]] == "");
                 }
 
-                state.Set<AS::bluetooth_connected>(true);
+                state.Set<AS::bluetooth::connected>(true);
                 DoRunLoop();
 
                 THEN("it's sent again on the connect")
@@ -900,7 +900,7 @@ TEST_CASE_FIXTURE(Fixture, "the charging state is sent to Gadgetbridge")
     auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
 
     state.Set<AS::battery::soc>(50);
-    state.Set<AS::bluetooth_connected>(true);
+    state.Set<AS::bluetooth::connected>(true);
     DoRunLoop();
     srv.notified[tx[0]].clear();
 
@@ -1602,7 +1602,7 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
 
     WHEN("the phone connects")
     {
-        state.Set<AS::bluetooth_connected>(true);
+        state.Set<AS::bluetooth::connected>(true);
         DoRunLoop();
 
         THEN("the weather is requested")

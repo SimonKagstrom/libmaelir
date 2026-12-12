@@ -155,6 +155,7 @@ BleServerZephyr::Start(IEventNotifier& notifier)
         printf("BLE: bt_enable failed: %d\n", err);
         return;
     }
+    m_started = true;
 
     if (auto err = bt_set_name(m_device_name.c_str()); err != 0)
     {
@@ -162,7 +163,41 @@ BleServerZephyr::Start(IEventNotifier& notifier)
     }
 
     RegisterService();
-    StartAdvertising();
+    if (m_enabled)
+    {
+        StartAdvertising();
+    }
+}
+
+void
+BleServerZephyr::SetEnabled(bool enabled)
+{
+    if (enabled == m_enabled)
+    {
+        return;
+    }
+
+    m_enabled = enabled;
+    printf("BLE: %s\n", enabled ? "Enabled" : "Disabled");
+    if (!m_started)
+    {
+        return;
+    }
+
+    if (!enabled)
+    {
+        StopAdvertising();
+        if (m_conn)
+        {
+            // Reported when the disconnected event arrives
+            bt_conn_disconnect(m_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+        }
+    }
+    else if (m_conn == nullptr)
+    {
+        // Fails if the last connection isn't recycled yet, and is then retried when it is
+        StartAdvertising();
+    }
 }
 
 std::optional<milliseconds>
@@ -184,6 +219,14 @@ BleServerZephyr::PollEvents()
                 bt_conn_unref(m_conn);
             }
             m_conn = event.conn;
+            // Advertising stops on a connection
+            m_advertising = false;
+            if (!m_enabled)
+            {
+                // Connected while advertising was being stopped
+                bt_conn_disconnect(m_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+                break;
+            }
             // Already subscribed if restored from a bond, or without notify characteristics
             if (IsSubscribed())
             {
@@ -192,7 +235,7 @@ BleServerZephyr::PollEvents()
             break;
 
         case Event::Type::kSubscriptionChanged:
-            if (m_conn && IsSubscribed())
+            if (m_enabled && m_conn && IsSubscribed())
             {
                 ReportConnection(true);
             }
@@ -210,7 +253,7 @@ BleServerZephyr::PollEvents()
             break;
 
         case Event::Type::kRecycled:
-            if (m_conn == nullptr)
+            if (m_enabled && m_conn == nullptr && !m_advertising)
             {
                 StartAdvertising();
             }
@@ -407,5 +450,21 @@ BleServerZephyr::StartAdvertising()
         return;
     }
 
+    m_advertising = true;
     printf("BLE: Advertising as '%s'\n", m_device_name.c_str());
+}
+
+void
+BleServerZephyr::StopAdvertising()
+{
+    if (!m_advertising)
+    {
+        return;
+    }
+
+    if (auto err = bt_le_adv_stop(); err != 0)
+    {
+        printf("BLE: Stopping the advertising failed: %d\n", err);
+    }
+    m_advertising = false;
 }

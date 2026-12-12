@@ -5,7 +5,8 @@
 #include "pooled_thread_base.hh"
 
 /**
- * @brief Runs the BLE server, and keeps AS::bluetooth_connected up to date
+ * @brief Runs the BLE server, enabled by AS::bluetooth::enabled, and keeps
+ * AS::bluetooth::connected up to date
  *
  * Attach it first to the BLE job pool, which then starts the server before the services
  * (e.g., GadgetBridge) on the pool. The server callbacks run in the context of this
@@ -25,5 +26,8 @@ private:
     ApplicationState& m_state;
 
     ListenerCookie m_connection_listener;
+    ListenerCookie m_state_listener;
     os::TimerHandle m_poller;
+
+    ApplicationState::PartialReadOnlyCache<AS::bluetooth::enabled> m_state_cache;
 };

@@ -49,6 +49,14 @@ public:
     virtual void Start(IEventNotifier& notifier) = 0;
 
     /**
+     * @brief Enable or disable the server, e.g., to save power. Enabled by default
+     *
+     * Disabled, the peer is disconnected (reported as usual) and advertising stops. Can be
+     * called before Start(), which then doesn't advertise.
+     */
+    virtual void SetEnabled(bool enabled) = 0;
+
+    /**
      * @brief Handle pending BLE events, i.e., call the callbacks, on the calling thread
      *
      * @return when to call this again, or nullopt if the server instead notifies when there

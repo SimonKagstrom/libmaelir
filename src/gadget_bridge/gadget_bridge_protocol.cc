@@ -338,7 +338,7 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     , m_state(state)
     , m_post_office(post_office)
     , m_state_listener(
-          m_state.AttachListener<AS::battery::charging, AS::battery::soc, AS::bluetooth_connected>(
+          m_state.AttachListener<AS::battery::charging, AS::battery::soc, AS::bluetooth::connected>(
               notifier))
     , m_state_cache(m_state)
     , m_forecast_limits(forecast_limits)
@@ -371,7 +371,7 @@ GadgetBridgeProtocol::Poll()
     auto just_connected = false;
     auto battery_changed = false;
 
-    co.OnNewValue<AS::bluetooth_connected>([this, &just_connected](auto connected) {
+    co.OnNewValue<AS::bluetooth::connected>([this, &just_connected](auto connected) {
           if (connected)
           {
               just_connected = true;
@@ -387,7 +387,7 @@ GadgetBridgeProtocol::Poll()
         .OnNewValue<AS::battery::charging>([&battery_changed](auto) { battery_changed = true; });
 
     // Once, also when several of them changed in the same pull
-    if ((just_connected || battery_changed) && co.Get<AS::bluetooth_connected>())
+    if ((just_connected || battery_changed) && co.Get<AS::bluetooth::connected>())
     {
         SendStatus(co.Get<AS::battery::soc>(), co.Get<AS::battery::charging>());
     }
