@@ -33,6 +33,24 @@ TEST_CASE("the clock wraps around midnight")
     CHECK(ClockToString(kBeforeMidnight + 1, -60) == "23:00");
 }
 
+TEST_CASE("the local time is split into the day and the time of day")
+{
+    // 2026-10-24 23:59:59 UTC, the last second of day 20750
+    constexpr uint32_t kBeforeMidnight = 1792886399;
+
+    CHECK(ToLocalTime(kBeforeMidnight, 0).day == 20750);
+    CHECK(ToLocalTime(kBeforeMidnight, 0).second_of_day == 86399);
+    CHECK(ToLocalTime(kBeforeMidnight + 1, 0).day == 20751);
+    CHECK(ToLocalTime(kBeforeMidnight + 1, 0).second_of_day == 0);
+
+    // The timezone moves the day
+    CHECK(ToLocalTime(kBeforeMidnight, 60).day == 20751);
+    CHECK(ToLocalTime(kBeforeMidnight, 60).Hour() == 0);
+    CHECK(ToLocalTime(kBeforeMidnight + 1, -60).day == 20750);
+    CHECK(ToLocalTime(kBeforeMidnight + 1, -60).Hour() == 23);
+    CHECK(ToLocalTime(0, -60).day == -1);
+}
+
 TEST_CASE("the clock handles the extremes")
 {
     CHECK(ClockToString(0, 0) == "00:00");
