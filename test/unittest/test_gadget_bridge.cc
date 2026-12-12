@@ -601,6 +601,21 @@ TEST_CASE_FIXTURE(Fixture, "call events from Gadgetbridge are forwarded")
                 CHECK(state.Get<AS::call_ongoing>() == false);
             }
         }
+
+        AND_WHEN("the end is lost")
+        {
+            AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCallTimeout - 1s);
+            REQUIRE(state.Get<AS::call_ongoing>() == true);
+
+            AdvanceTimeAndRunLoop(1s);
+
+            THEN("the call is ended after the timeout")
+            {
+                CHECK(state.Get<AS::call_ongoing>() == false);
+                collect();
+                CHECK(ended == 1);
+            }
+        }
     }
 }
 

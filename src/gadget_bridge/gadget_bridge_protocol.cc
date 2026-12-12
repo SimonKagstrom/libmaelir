@@ -401,11 +401,11 @@ GadgetBridgeProtocol::Poll()
         .On<MSG::answer_call>([this]() { SendCallControl("accept"); })
         .On<MSG::decline_call>([this]() {
             SendCallControl("reject");
-            m_state.Set<AS::call_ongoing>(false);
+            CallEnded();
         })
         .On<MSG::hangup_call>([this]() {
             SendCallControl("end");
-            m_state.Set<AS::call_ongoing>(false);
+            CallEnded();
         })
         .On<MSG::user_dismissed_message>([this](auto msg) {
             // Back to a Java int, which Gadgetbridge maps to its notification
@@ -821,24 +821,44 @@ GadgetBridgeProtocol::HandleCallEvent(const JsonObject& json)
     {
         m_post_office.Send<MSG::incoming_call>(
             {GetString(json, "number"), GetString(json, "name")});
-        m_state.Set<AS::call_ongoing>(true);
+        CallStarted();
     }
     else if (cmd == "start")
     {
         // Answered, possibly on the phone
         m_post_office.Send<MSG::call_started>();
-        m_state.Set<AS::call_ongoing>(true);
+        CallStarted();
     }
     else if (cmd == "outgoing")
     {
         // Made from the phone, so nothing to show here. Not followed by "start" when answered
-        m_state.Set<AS::call_ongoing>(true);
+        CallStarted();
     }
     else if (cmd == "end" || cmd == "reject")
     {
         m_post_office.Send<MSG::call_ended>();
-        m_state.Set<AS::call_ongoing>(false);
+        CallEnded();
     }
+}
+
+void
+GadgetBridgeProtocol::CallStarted()
+{
+    m_state.Set<AS::call_ongoing>(true);
+    m_call_timeout = m_timer_manager.StartTimer(kCallTimeout, [this]() {
+        // As if ended from the phone, so that e.g., the incoming call screen is closed
+        m_post_office.Send<MSG::call_ended>();
+        CallEnded();
+
+        return std::nullopt;
+    });
+}
+
+void
+GadgetBridgeProtocol::CallEnded()
+{
+    m_state.Set<AS::call_ongoing>(false);
+    m_call_timeout = nullptr;
 }
 
 void

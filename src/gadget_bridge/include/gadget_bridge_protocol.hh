@@ -21,6 +21,9 @@ struct WeatherForecastLimits
 class GadgetBridgeProtocol
 {
 public:
+    /// A call is ended after this, in case the end is lost (e.g., seen in a car)
+    static constexpr milliseconds kCallTimeout = 10min;
+
     /** The weather from Gadgetbridge version 2 */
     struct DecodedWeather
     {
@@ -81,6 +84,9 @@ private:
     void RequestWeather();
     void SendStatus(uint8_t soc, bool charging);
     void SendCallControl(std::string_view command);
+    // Set AS::call_ongoing, and (re)start the timeout
+    void CallStarted();
+    void CallEnded();
     void Send(std::string json);
 
     std::function<void(std::string_view)> m_sender {[](auto) {}};
@@ -93,7 +99,8 @@ private:
     ApplicationState::PartialReadOnlyCache<AS::battery::soc, AS::battery::charging, AS::bluetooth::connected> m_state_cache;
 
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
-    os::TimerHandle m_navigation_active_timer;
 
     const WeatherForecastLimits m_forecast_limits;
+    os::TimerHandle m_navigation_active_timer;
+    os::TimerHandle m_call_timeout;
 };
