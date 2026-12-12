@@ -45,6 +45,7 @@ add_executable(unittest_libmaelir
     test_filesystem.cc
     test_gadget_bridge.cc
     test_json_object.cc
+    test_kx022.cc
     test_nmea_parser.cc
     test_opportunistic_scheduler.cc
     test_painter.cc
@@ -68,6 +69,7 @@ target_link_libraries(unittest_libmaelir
     gadget_bridge
     job_pool_thread
     json_object
+    kx022
     lamp_state_machine_base
     mock_filesystem
     nmea_parser
