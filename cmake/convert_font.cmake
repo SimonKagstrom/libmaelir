@@ -17,17 +17,50 @@ function(get_material_symbols_font OUT_VAR)
     set(${OUT_VAR} ${material_symbols_SOURCE_DIR}/MaterialSymbolsOutlined.ttf PARENT_SCOPE)
 endfunction()
 
-# Anti-aliased, with 4 bits per pixel
+# Resolve icon names to codepoints of an icon font, and write ${BASE_NAME}_symbols.hh with UTF-8
+# strings for them (see convert_icon_font()). OUT_RANGE is set to the codepoints, as an
+# lv_font_conv range. Needs fontTools (pip install fonttools)
+function(get_icon_codepoints BASE_NAME TTF OUT_RANGE)
+    set(tool ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/icon_font_codepoints.py)
+    set(header ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/${BASE_NAME}_symbols.hh)
+
+    # At configure time, since lv_font_conv needs the codepoints on its command line
+    execute_process(
+        COMMAND python3 ${tool} ${TTF} ${header} ${BASE_NAME}_symbols ${ARGN}
+        OUTPUT_VARIABLE range
+        ERROR_VARIABLE error
+        RESULT_VARIABLE result
+    )
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "${BASE_NAME}: ${error}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TTF} ${tool})
+
+    set(${OUT_RANGE} ${range} PARENT_SCOPE)
+endfunction()
+
+# Anti-aliased, with 4 bits per pixel. ICONS can be given, see convert_font_with_bpp()
 function(convert_font BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
-    convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 4 "${RANGE}" "${EXTRA_SYMBOLS}")
+    convert_font_with_bpp(
+        ${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 4 "${RANGE}" "${EXTRA_SYMBOLS}" ${ARGN})
 endfunction()
 
-# Without anti-aliasing, e.g., for displays with few colors
+# Without anti-aliasing, e.g., for displays with few colors. ICONS can be given, see
+# convert_font_with_bpp()
 function(convert_font_1bit BASE_NAME TTF SIZE_PIXELS RANGE EXTRA_SYMBOLS)
-    convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 1 "${RANGE}" "${EXTRA_SYMBOLS}")
+    convert_font_with_bpp(
+        ${BASE_NAME} "${TTF}" ${SIZE_PIXELS} 1 "${RANGE}" "${EXTRA_SYMBOLS}" ${ARGN})
 endfunction()
 
+# Optionally with Material Symbols icons in the same font, given by name after ICONS. E.g.,
+#
+#   convert_font_1bit(small_numbers_font ${TTF} 16 0x30-0x39 ":" ICONS call)
+#
+# also gives small_numbers_font_symbols.hh with small_numbers_font_symbols::kCall, so that
+# labels can switch between text and icons without changing the font
 function(convert_font_with_bpp BASE_NAME TTF SIZE_PIXELS BPP RANGE EXTRA_SYMBOLS)
+    cmake_parse_arguments(PARSE_ARGV 6 arg "" "" "ICONS")
+
     set(DEST_LIBRARY ${BASE_NAME}_library)
     set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/)
     set(out_c ${OUTPUT_DIR}/${BASE_NAME}.c)
@@ -53,6 +86,15 @@ function(convert_font_with_bpp BASE_NAME TTF SIZE_PIXELS BPP RANGE EXTRA_SYMBOLS
         list(APPEND FONT_CONV_CMD --symbols ${EXTRA_SYMBOLS})
     endif()
 
+    # The ranges above apply to the fonts before, so the icon font goes last
+    set(font_dependencies ${TTF})
+    if(arg_ICONS)
+        get_material_symbols_font(icon_font)
+        get_icon_codepoints(${BASE_NAME} ${icon_font} icon_range ${arg_ICONS})
+        list(APPEND FONT_CONV_CMD --font ${icon_font} -r ${icon_range})
+        list(APPEND font_dependencies ${icon_font})
+    endif()
+
     list(APPEND FONT_CONV_CMD
         --format lvgl
         -o ${out_c}
@@ -72,7 +114,7 @@ extern const lv_font_t ${BASE_NAME};
         OUTPUT ${out_c}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${OUTPUT_DIR}
         COMMAND ${FONT_CONV_CMD}
-        DEPENDS ${TTF}
+        DEPENDS ${font_dependencies}
         VERBATIM
     )
 
@@ -121,20 +163,7 @@ function(convert_icon_font BASE_NAME TTF SIZE_PIXELS BPP)
         message(FATAL_ERROR "convert_icon_font(${BASE_NAME}): no ICONS given")
     endif()
 
-    set(tool ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/icon_font_codepoints.py)
-    set(header ${CMAKE_BINARY_DIR}/generated/${BASE_NAME}/${BASE_NAME}_symbols.hh)
-
-    # At configure time, since lv_font_conv needs the codepoints on its command line
-    execute_process(
-        COMMAND python3 ${tool} ${TTF} ${header} ${BASE_NAME}_symbols ${arg_ICONS}
-        OUTPUT_VARIABLE range
-        ERROR_VARIABLE error
-        RESULT_VARIABLE result
-    )
-    if(NOT result EQUAL 0)
-        message(FATAL_ERROR "convert_icon_font(${BASE_NAME}): ${error}")
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TTF} ${tool})
+    get_icon_codepoints(${BASE_NAME} ${TTF} range ${arg_ICONS})
 
     convert_font_with_bpp(${BASE_NAME} "${TTF}" ${SIZE_PIXELS} ${BPP} "${range}" "")
 endfunction()
