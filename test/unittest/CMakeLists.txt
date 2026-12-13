@@ -41,6 +41,7 @@ add_executable(unittest_libmaelir
     main.cc
     test_ble_connection.cc
     test_brightness_controller.cc
+    test_calendar.cc
     test_clock_handler.cc
     test_filesystem.cc
     test_gadget_bridge.cc

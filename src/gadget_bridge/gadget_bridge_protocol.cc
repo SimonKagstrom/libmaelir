@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <etl/base64_decoder.h>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -337,9 +338,10 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     : m_timer_manager(timer_manager)
     , m_state(state)
     , m_post_office(post_office)
-    , m_state_listener(
-          m_state.AttachListener<AS::battery::charging, AS::battery::soc, AS::bluetooth::connected>(
-              notifier))
+    , m_state_listener(m_state.AttachListener<AS::battery::charging,
+                                              AS::battery::soc,
+                                              AS::bluetooth::connected,
+                                              AS::timezone>(notifier))
     , m_state_cache(m_state)
     , m_forecast_limits(forecast_limits)
 {
@@ -384,7 +386,9 @@ GadgetBridgeProtocol::Poll()
           }
       })
         .OnNewValue<AS::battery::soc>([&battery_changed](auto) { battery_changed = true; })
-        .OnNewValue<AS::battery::charging>([&battery_changed](auto) { battery_changed = true; });
+        .OnNewValue<AS::battery::charging>([&battery_changed](auto) { battery_changed = true; })
+        // All-day events start at local midnight
+        .OnNewValue<AS::timezone>([this](auto) { PublishCalendar(); });
 
     // Once, also when several of them changed in the same pull
     if ((just_connected || battery_changed) && co.Get<AS::bluetooth::connected>())
@@ -624,6 +628,52 @@ GadgetBridgeProtocol::GadgetbridgeCodeToCondition(uint8_t code)
     return OwmCodeToCondition(kGadgetbridgeConditionGroups[group][index]);
 }
 
+uint8_t
+GadgetBridgeProtocol::ArgbToCalendarColor(uint32_t argb)
+{
+    constexpr uint8_t kBlue = 0b001;
+
+    // Red, green and blue, in the order of the 3-bit colour's bits
+    const auto channels =
+        std::array<uint32_t, 3> {(argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff};
+    const auto [low, high] = std::ranges::minmax(channels);
+    if (low == high)
+    {
+        return kBlue;
+    }
+
+    // The strongest channel, plus the middle one if nearer the strongest than the weakest, i.e.,
+    // the nearest hue. Never all or none of them
+    uint8_t out = 0;
+    for (auto i = 0uz; i < channels.size(); i++)
+    {
+        if (channels[i] * 2 > low + high)
+        {
+            out |= 0b100 >> i;
+        }
+    }
+
+    return out;
+}
+
+uint32_t
+GadgetBridgeProtocol::StoredEvent::Start(int16_t timezone_minutes) const
+{
+    if (!all_day)
+    {
+        return start;
+    }
+
+    return static_cast<uint32_t>(
+        std::max<int64_t>(static_cast<int64_t>(start) - timezone_minutes * 60, 0));
+}
+
+uint64_t
+GadgetBridgeProtocol::StoredEvent::End(int16_t timezone_minutes) const
+{
+    return static_cast<uint64_t>(Start(timezone_minutes)) + duration;
+}
+
 std::optional<GadgetBridgeProtocol::DecodedWeather>
 GadgetBridgeProtocol::DecodeWeatherV2(std::string_view data, WeatherForecastLimits limits)
 {
@@ -792,6 +842,14 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
     {
         HandleWeather(*json);
     }
+    else if (type == "calendar")
+    {
+        HandleCalendarEvent(*json);
+    }
+    else if (type == "calendar-")
+    {
+        HandleCalendarEventRemoval(*json);
+    }
     else if (type == "is_gps_active")
     {
         // Has GPS
@@ -946,6 +1004,149 @@ GadgetBridgeProtocol::HandleNotificationRemoval(const JsonObject& json)
     {
         m_post_office.Send<MSG::dismiss_message>({*id});
     }
+}
+
+void
+GadgetBridgeProtocol::HandleCalendarEvent(const JsonObject& json)
+{
+    /*
+     * Added or changed. The texts are cut by Gadgetbridge, and all-day events start at UTC
+     * midnight and last whole days:
+     *
+     * {"t":"calendar","id":2741,"type":0,"timestamp":1765440000,"durationInSeconds":3600,
+     *  "title":"Dentist","description":"...","location":"...","calName":"Personal",
+     *  "color":-14069085,"allDay":false}
+     */
+    const auto id = json.Get<int64_t>("id");
+    const auto start = json.Get<uint32_t>("timestamp");
+    if (!id || !start)
+    {
+        return;
+    }
+
+    auto event = StoredEvent {
+        .title = GetString(json, "title"),
+        .id = *id,
+        .start = *start,
+        .duration = json.Get<uint32_t>("durationInSeconds").value_or(0),
+        // A Java int
+        .color = ArgbToCalendarColor(static_cast<uint32_t>(json.Get<int64_t>("color").value_or(0))),
+        .all_day = json.Get<bool>("allDay").value_or(false),
+    };
+
+    const auto now = m_state.Get<AS::clock>();
+    const auto timezone = m_state.Get<AS::timezone>();
+
+    // A change replaces it
+    m_calendar.erase(std::ranges::remove(m_calendar, event.id, &StoredEvent::id).begin(),
+                     m_calendar.end());
+
+    // Gadgetbridge only removes ended events at its next sync, so don't let them take a slot
+    if (event.End(timezone) > now)
+    {
+        if (!m_calendar.full())
+        {
+            m_calendar.push_back(std::move(event));
+        }
+        else
+        {
+            // Keep the earliest ones, i.e., drop the one starting last (possibly this one)
+            m_calendar_overflow = true;
+
+            auto last = std::ranges::max_element(
+                m_calendar, {}, [timezone](const auto& e) { return e.Start(timezone); });
+            if (last->Start(timezone) > event.Start(timezone))
+            {
+                *last = std::move(event);
+            }
+        }
+    }
+
+    m_calendar_updated = std::max(now, 1u);
+    PublishCalendar();
+}
+
+void
+GadgetBridgeProtocol::HandleCalendarEventRemoval(const JsonObject& json)
+{
+    // Deleted, or outside the synced window: {"t":"calendar-","id":2741}, or several at once
+    // as an array
+    auto ids = json.GetArray<int64_t>("id");
+    if (const auto id = json.Get<int64_t>("id"))
+    {
+        ids.push_back(*id);
+    }
+    if (ids.empty())
+    {
+        return;
+    }
+
+    // Unknown ones are ignored, e.g., those which have ended here
+    m_calendar.erase(
+        std::ranges::remove_if(
+            m_calendar, [&ids](const auto& e) { return std::ranges::find(ids, e.id) != ids.end(); })
+            .begin(),
+        m_calendar.end());
+
+    m_calendar_updated = std::max(m_state.Get<AS::clock>(), 1u);
+    PublishCalendar();
+}
+
+void
+GadgetBridgeProtocol::PublishCalendar()
+{
+    const auto now = m_state.Get<AS::clock>();
+    const auto timezone = m_state.Get<AS::timezone>();
+
+    m_calendar.erase(
+        std::ranges::remove_if(m_calendar,
+                               [now, timezone](const auto& e) { return e.End(timezone) <= now; })
+            .begin(),
+        m_calendar.end());
+
+    // By start, and then id for a stable order
+    etl::vector<const StoredEvent*, kStoredCalendarEvents> next;
+    for (const auto& event : m_calendar)
+    {
+        next.push_back(&event);
+    }
+    std::ranges::sort(
+        next, {}, [timezone](const auto* e) { return std::pair {e->Start(timezone), e->id}; });
+
+    Calendar calendar {.events = {}, .updated = m_calendar_updated};
+    calendar.events.reserve(std::min(next.size(), kPublishedCalendarEvents));
+    for (const auto* event : next | std::views::take(kPublishedCalendarEvents))
+    {
+        calendar.events.push_back({
+            .title = event->title,
+            .start = event->Start(timezone),
+            .duration = event->duration,
+            .color = event->color,
+        });
+    }
+
+    m_state.Set<AS::calendar>(std::move(calendar));
+
+    // Again when the next one ends. Released from its own callback, which is allowed
+    m_calendar_timer = nullptr;
+    if (m_calendar.empty())
+    {
+        return;
+    }
+
+    // Before the clock is set, until it is. At most a day, since the timeout is 32-bit
+    constexpr uint64_t kMaxDelay = 24 * 60 * 60;
+    const auto next_end = std::ranges::min(
+        m_calendar | std::views::transform([timezone](const auto& e) { return e.End(timezone); }));
+    const auto delay = now == 0
+                           ? milliseconds(1min)
+                           : seconds(static_cast<uint32_t>(std::min(next_end - now, kMaxDelay))) +
+                                 kCalendarEndMargin;
+
+    m_calendar_timer = m_timer_manager.StartTimer(delay, [this]() {
+        PublishCalendar();
+        return std::nullopt;
+    });
 }
 
 void

@@ -6,6 +6,7 @@
 #include "post_office.hh"
 #include "timer_manager.hh"
 
+#include <etl/vector.h>
 #include <functional>
 #include <optional>
 #include <string>
@@ -23,6 +24,17 @@ class GadgetBridgeProtocol
 public:
     /// A call is ended after this, in case the end is lost (e.g., seen in a car)
     static constexpr milliseconds kCallTimeout = 10min;
+
+    /// Calendar events kept, to publish as earlier ones end. Gadgetbridge sends 7 days ahead
+    /// by default. The ones starting last are dropped when full
+    static constexpr size_t kStoredCalendarEvents = 64;
+
+    /// The next calendar events in AS::calendar
+    static constexpr size_t kPublishedCalendarEvents = 16;
+
+    /// After an event ends until it's removed. AS::clock is updated each minute, so this is
+    /// to see it pass the end then
+    static constexpr milliseconds kCalendarEndMargin = 5s;
 
     /** The weather from Gadgetbridge version 2 */
     struct DecodedWeather
@@ -75,12 +87,40 @@ public:
     static std::optional<DecodedWeather> DecodeWeatherV2(std::string_view data,
                                                          WeatherForecastLimits limits = {});
 
+    /**
+     * The nearest of the six saturated 3-bit colours (as CalendarEvent::color) by hue, for a
+     * calendar's ARGB colour. Greys, which have no hue, give blue.
+     */
+    static uint8_t ArgbToCalendarColor(uint32_t argb);
+
 private:
+    /// A calendar event as Gadgetbridge sends it
+    struct StoredEvent
+    {
+        std::string title;
+        int64_t id;        ///< A Java long, sent back as is
+        uint32_t start;    ///< Seconds since the epoch. UTC midnight for all-day events
+        uint32_t duration; ///< Seconds
+        uint8_t color;     ///< As CalendarEvent::color
+        bool all_day;
+
+        /// The start, with all-day events moved to local midnight
+        uint32_t Start(int16_t timezone_minutes) const;
+
+        /// The end (as Start()), 64-bit since the duration is from the phone
+        uint64_t End(int16_t timezone_minutes) const;
+    };
+
     void HandleNavigationEvent(const JsonObject& json);
     void HandleCallEvent(const JsonObject& json);
     void HandleNotification(const JsonObject& json);
     void HandleNotificationRemoval(const JsonObject& json);
     void HandleWeather(const JsonObject& json);
+    void HandleCalendarEvent(const JsonObject& json);
+    void HandleCalendarEventRemoval(const JsonObject& json);
+    // Drop the ended events, set AS::calendar to the next ones, and restart the timer for the
+    // next end
+    void PublishCalendar();
     void RequestWeather();
     void SendStatus(uint8_t soc, bool charging);
     void SendCallControl(std::string_view command);
@@ -96,11 +136,24 @@ private:
     PostOffice<MSG::AllMessages>& m_post_office;
 
     ListenerCookie m_state_listener;
-    ApplicationState::PartialReadOnlyCache<AS::battery::soc, AS::battery::charging, AS::bluetooth::connected> m_state_cache;
+    ApplicationState::PartialReadOnlyCache<AS::battery::soc,
+                                           AS::battery::charging,
+                                           AS::bluetooth::connected,
+                                           AS::timezone>
+        m_state_cache;
 
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
 
     const WeatherForecastLimits m_forecast_limits;
+
+    // In arrival order
+    etl::vector<StoredEvent, kStoredCalendarEvents> m_calendar;
+    // The clock when an event was last received, but at least 1 (also before the clock is set)
+    uint32_t m_calendar_updated {0};
+    // Set when an event was dropped, which Gadgetbridge then won't send again by itself
+    bool m_calendar_overflow {false};
+
     os::TimerHandle m_navigation_active_timer;
     os::TimerHandle m_call_timeout;
+    os::TimerHandle m_calendar_timer;
 };

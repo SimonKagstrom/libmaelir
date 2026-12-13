@@ -1,6 +1,7 @@
 # The state used by GadgetBridge. Applications using it add libmaelir_gadget_bridge_application_state
 # as a base
 cpp_includes:
+  - "calendar.hh"
   - "turn_symbols.hh"
   - "weather.hh"
 
@@ -32,6 +33,10 @@ parameters:
   weather_forecast:
     type: struct WeatherForecast
 
+  # The next upcoming calendar events, kept when disconnected
+  calendar:
+    type: struct Calendar
+
 application_state:
   navigation:
     active: false
@@ -41,3 +46,4 @@ application_state:
   call_ongoing: false
   weather: {}
   weather_forecast: {}
+  calendar: {}
