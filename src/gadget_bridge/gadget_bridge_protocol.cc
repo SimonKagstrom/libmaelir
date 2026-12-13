@@ -392,6 +392,7 @@ GadgetBridgeProtocol::Poll()
     if (just_connected)
     {
         RequestWeather();
+        RequestCalendarSync();
         // Counted while disconnected
         if (m_unsent_steps > 0)
         {
@@ -1005,7 +1006,7 @@ GadgetBridgeProtocol::HandleCalendarEvent(const JsonObject& json)
         else
         {
             // Keep the earliest ones, i.e., drop the one starting last (possibly this one)
-            m_calendar_overflow = true;
+            m_calendar_sync_needed = true;
 
             auto last = std::ranges::max_element(
                 m_calendar, {}, [timezone](const auto& e) { return e.Start(timezone); });
@@ -1081,6 +1082,9 @@ GadgetBridgeProtocol::PublishCalendar()
 
     m_state.Set<AS::calendar>(std::move(calendar));
 
+    // E.g., ended events made room for dropped ones
+    RequestCalendarSync();
+
     // Again when the next one ends. Released from its own callback, which is allowed
     m_calendar_timer = nullptr;
     if (m_calendar.empty())
@@ -1101,6 +1105,31 @@ GadgetBridgeProtocol::PublishCalendar()
         PublishCalendar();
         return std::nullopt;
     });
+}
+
+void
+GadgetBridgeProtocol::RequestCalendarSync()
+{
+    // When full, the resent events would just be dropped again
+    if (!m_calendar_sync_needed || m_calendar.full() || !m_state.Get<AS::bluetooth::connected>())
+    {
+        return;
+    }
+    m_calendar_sync_needed = false;
+
+    /*
+     * With the ids stored here. Gadgetbridge then removes the ones it doesn't know with
+     * "calendar-", and sends the ones it has but which aren't listed:
+     *
+     * {"t":"force_calendar_sync","ids":[2741,2742]}
+     */
+    etl::vector<int64_t, kStoredCalendarEvents> ids;
+    for (const auto& event : m_calendar)
+    {
+        ids.push_back(event.id);
+    }
+
+    Send(JsonWriter().Add("t", "force_calendar_sync").Add("ids", ids).ToString());
 }
 
 void

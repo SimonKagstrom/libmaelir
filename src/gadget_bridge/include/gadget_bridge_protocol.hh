@@ -105,6 +105,8 @@ private:
     // Drop the ended events, set AS::calendar to the next ones, and restart the timer for the
     // next end
     void PublishCalendar();
+    // Ask Gadgetbridge to send the missing events, if needed, connected and there's room
+    void RequestCalendarSync();
     void RequestWeather();
     void SendStatus(uint8_t soc, bool charging);
     void SendCallControl(std::string_view command);
@@ -136,8 +138,9 @@ private:
     uint32_t m_calendar_updated {0};
     // From MSG::send_steps, not yet sent, e.g., while disconnected
     uint32_t m_unsent_steps {0};
-    // Set when an event was dropped, which Gadgetbridge then won't send again by itself
-    bool m_calendar_overflow {false};
+    // Gadgetbridge only sends the events it thinks are missing here, so this is set on boot
+    // (with nothing stored) and when an event is dropped
+    bool m_calendar_sync_needed {true};
 
     os::TimerHandle m_navigation_active_timer;
     os::TimerHandle m_call_timeout;

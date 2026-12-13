@@ -16,6 +16,9 @@ namespace
 // Sent on connect, after the battery status
 constexpr auto kWeatherRequest = "{\"t\":\"weather\",\"v\":2,\"f\":false}\r\n";
 
+// Sent on the first connect, after the weather request, with nothing stored yet
+constexpr auto kCalendarSyncRequest = "{\"t\":\"force_calendar_sync\",\"ids\":[]}\r\n";
+
 // Calendar colours as Java ints (Google Calendar "Tomato" and "Peacock")
 constexpr int64_t kTomato = static_cast<int32_t>(0xffd50000);
 constexpr int64_t kPeacock = static_cast<int32_t>(0xff039be5);
@@ -861,7 +864,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             THEN("only the latest value is sent")
             {
                 CHECK(srv.notified[tx[0]] ==
-                      std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") + kWeatherRequest);
+                      std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") + kWeatherRequest +
+                          kCalendarSyncRequest);
             }
         }
     }
@@ -873,8 +877,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         THEN("the state of charge is sent, also when not yet known")
         {
-            CHECK(srv.notified[tx[0]] ==
-                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
+            CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
+                                             kWeatherRequest + kCalendarSyncRequest);
         }
 
         srv.notified[tx[0]].clear();
@@ -1064,11 +1068,11 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
             state.Set<AS::bluetooth::connected>(true);
             DoRunLoop();
 
-            THEN("the sum is sent after the status and weather request")
+            THEN("the sum is sent after the status and requests")
             {
                 CHECK(srv.notified[tx[0]] ==
                       std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest +
-                          "{\"t\":\"act\",\"stp\":15}\r\n");
+                          kCalendarSyncRequest + "{\"t\":\"act\",\"stp\":15}\r\n");
             }
 
             AND_WHEN("the phone reconnects")
@@ -1096,8 +1100,8 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
 
         THEN("no activity sample is sent")
         {
-            CHECK(srv.notified[tx[0]] ==
-                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
+            CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
+                                             kWeatherRequest + kCalendarSyncRequest);
         }
     }
 }
@@ -1583,7 +1587,7 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
 
         THEN("the weather is requested")
         {
-            CHECK(srv.notified[tx[0]].ends_with(kWeatherRequest));
+            CHECK(srv.notified[tx[0]].contains(kWeatherRequest));
         }
     }
 }
@@ -1963,6 +1967,136 @@ TEST_CASE_FIXTURE(Fixture, "the earliest calendar events are kept and published"
             {
                 CHECK(Titles(*state.Get<AS::calendar>()) == expected(kStored - 2, 2));
             }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the calendar is synced with Gadgetbridge when events are missing")
+{
+    constexpr uint32_t kNow = 1765000000;
+    constexpr auto kStored = static_cast<int64_t>(GadgetBridgeProtocol::kStoredCalendarEvents);
+
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+    state.Set<AS::clock>(kNow);
+    DoRunLoop();
+
+    // Event i starts after i + 1 hours, and lasts half an hour
+    auto inject = [this](int64_t id) {
+        srv.Inject(kRxCharacteristicUuid,
+                   CalendarEventLine(id, kNow + (id + 1) * kHour, kHour / 2));
+        DoRunLoop();
+    };
+    auto sync_request = [](int64_t first, int64_t count) {
+        std::vector<int64_t> ids;
+        for (auto id = first; id < first + count; id++)
+        {
+            ids.push_back(id);
+        }
+        return JsonWriter().Add("t", "force_calendar_sync").Add("ids", ids).ToString() + "\r\n";
+    };
+    auto reconnect = [this]() {
+        state.Set<AS::bluetooth::connected>(false);
+        DoRunLoop();
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+    };
+
+    WHEN("the phone connects")
+    {
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+
+        THEN("a sync is requested, since nothing is stored after boot")
+        {
+            CHECK(srv.notified[tx[0]].ends_with(kCalendarSyncRequest));
+        }
+
+        AND_WHEN("it reconnects")
+        {
+            srv.notified[tx[0]].clear();
+            reconnect();
+
+            THEN("no sync is requested again")
+            {
+                CHECK_FALSE(srv.notified[tx[0]].contains("force_calendar_sync"));
+            }
+        }
+
+        AND_WHEN("more events than can be stored arrive, in order")
+        {
+            srv.notified[tx[0]].clear();
+            for (auto id = 0; id < kStored + 5; id++)
+            {
+                inject(id);
+            }
+
+            THEN("no sync is requested, since there's no room")
+            {
+                CHECK_FALSE(srv.notified[tx[0]].contains("force_calendar_sync"));
+            }
+
+            AND_WHEN("the first event ends")
+            {
+                srv.notified[tx[0]].clear();
+                state.Set<AS::clock>(kNow + kHour + kHour / 2);
+                AdvanceTimeAndRunLoop(seconds(kHour + kHour / 2) +
+                                      GadgetBridgeProtocol::kCalendarEndMargin);
+
+                THEN("a sync is requested, with the stored events")
+                {
+                    CHECK(srv.notified[tx[0]] == sync_request(1, kStored - 1));
+                }
+
+                AND_WHEN("the next event ends")
+                {
+                    srv.notified[tx[0]].clear();
+                    state.Set<AS::clock>(kNow + 2 * kHour + kHour / 2);
+                    AdvanceTimeAndRunLoop(seconds(kHour) +
+                                          GadgetBridgeProtocol::kCalendarEndMargin);
+
+                    THEN("no sync is requested again")
+                    {
+                        CHECK(srv.notified[tx[0]] == "");
+                        CHECK(state.Get<AS::calendar>()->events.front().title == "Event 2");
+                    }
+                }
+            }
+
+            AND_WHEN("the first event ends while disconnected")
+            {
+                state.Set<AS::bluetooth::connected>(false);
+                DoRunLoop();
+                srv.notified[tx[0]].clear();
+
+                state.Set<AS::clock>(kNow + kHour + kHour / 2);
+                AdvanceTimeAndRunLoop(seconds(kHour + kHour / 2) +
+                                      GadgetBridgeProtocol::kCalendarEndMargin);
+                auto while_disconnected = srv.notified[tx[0]];
+
+                state.Set<AS::bluetooth::connected>(true);
+                DoRunLoop();
+
+                THEN("the sync is requested on the next connect")
+                {
+                    CHECK(while_disconnected == "");
+                    CHECK(srv.notified[tx[0]].ends_with(sync_request(1, kStored - 1)));
+                }
+            }
+        }
+    }
+
+    WHEN("events are stored before the first connect")
+    {
+        inject(1);
+        inject(0);
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+
+        THEN("they are listed in the sync request")
+        {
+            CHECK(
+                srv.notified[tx[0]].ends_with("{\"t\":\"force_calendar_sync\",\"ids\":[1,0]}\r\n"));
         }
     }
 }
