@@ -12,13 +12,6 @@
 #include <string>
 #include <string_view>
 
-/** How much of the forecasts to keep. Gadgetbridge sends up to 25 hours and 7 days */
-struct WeatherForecastLimits
-{
-    uint8_t hours {12};
-    uint8_t days {7};
-};
-
 class GadgetBridgeProtocol
 {
 public:
@@ -36,18 +29,10 @@ public:
     /// to see it pass the end then
     static constexpr milliseconds kCalendarEndMargin = 5s;
 
-    /** The weather from Gadgetbridge version 2 */
-    struct DecodedWeather
-    {
-        Weather weather;
-        WeatherForecast forecast;
-    };
-
     GadgetBridgeProtocol(os::TimerManager& timer_manager,
                          ApplicationState& state,
                          PostOffice<MSG::AllMessages>& post_office,
-                         IEventNotifier& notifier,
-                         WeatherForecastLimits forecast_limits = {});
+                         IEventNotifier& notifier);
 
     // Handle a complete line (without the newline) from Gadgetbridge
     void PushLine(std::string_view line);
@@ -81,11 +66,10 @@ public:
     /**
      * Decode the base64 binary data ("d") of version 2 weather, or nullopt if broken.
      *
-     * Sets the measurements and forecasts (up to the limits), but not e.g., the location,
-     * valid or updated.
+     * Sets the measurements, but not e.g., the location, valid or updated. Forecasts after
+     * them are ignored.
      */
-    static std::optional<DecodedWeather> DecodeWeatherV2(std::string_view data,
-                                                         WeatherForecastLimits limits = {});
+    static std::optional<Weather> DecodeWeatherV2(std::string_view data);
 
     /**
      * The nearest of the six saturated 3-bit colours (as CalendarEvent::color) by hue, for a
@@ -143,8 +127,6 @@ private:
         m_state_cache;
 
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
-
-    const WeatherForecastLimits m_forecast_limits;
 
     // In arrival order
     etl::vector<StoredEvent, kStoredCalendarEvents> m_calendar;

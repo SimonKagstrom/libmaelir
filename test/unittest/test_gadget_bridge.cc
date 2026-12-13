@@ -14,7 +14,7 @@ namespace
 {
 
 // Sent on connect, after the battery status
-constexpr auto kWeatherRequest = "{\"t\":\"weather\",\"v\":2,\"f\":true}\r\n";
+constexpr auto kWeatherRequest = "{\"t\":\"weather\",\"v\":2,\"f\":false}\r\n";
 
 // Calendar colours as Java ints (Google Calendar "Tomato" and "Peacock")
 constexpr int64_t kTomato = static_cast<int32_t>(0xffd50000);
@@ -1198,7 +1198,7 @@ TEST_CASE("version 2 weather data is decoded")
     {
         auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
         REQUIRE(decoded);
-        const auto& [weather, forecast] = *decoded;
+        const auto& weather = *decoded;
 
         THEN("it's decoded and rounded")
         {
@@ -1215,114 +1215,16 @@ TEST_CASE("version 2 weather data is decoded")
             CHECK(weather.sunset == 1765031000);
             CHECK(weather.feels_like == -8);
         }
-        AND_THEN("there's no forecast")
-        {
-            CHECK(forecast.hourly.empty());
-            CHECK(forecast.daily.empty());
-        }
         AND_THEN("the rest is left for the caller")
         {
             CHECK(weather.valid == false);
             CHECK(weather.location == "");
-            CHECK(forecast.updated == 0);
         }
     }
 
-    WHEN("the forecasts arrive as well")
+    WHEN("the largest forecasts arrive as well")
     {
-        // Two hours, as an array per field
-        builder.U8(2).U32(1765011600).U8(0).U8(15);
-        builder.U8(-4).U8(-2);
-        builder.U8(192).U8(128);
-        builder.U8(10).U8(20);
-        builder.U8(90).U8(180);
-        builder.U8(5).U8(70);
-        // Three days
-        builder.U8(3);
-        builder.U8(3).U8(5).U8(-1);
-        builder.U8(-6).U8(0).U8(-9);
-        builder.U8(193).U8(102).U8(0);
-        builder.U8(8).U8(30).U8(12);
-        builder.U8(0).U8(135).U8(179);
-        builder.U8(10).U8(80).U8(100);
-
-        auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
-        REQUIRE(decoded);
-        const auto& [weather, forecast] = *decoded;
-
-        THEN("the hourly forecast is decoded")
-        {
-            REQUIRE(forecast.hourly.size() == 2);
-            CHECK(forecast.hourly[0] == WeatherHourly {
-                                            .time = 1765011600,
-                                            .wind_direction = 180,
-                                            .temperature = -4,
-                                            .condition = WeatherCondition::kClear,
-                                            .rain_probability = 5,
-                                            .wind_speed = 10,
-                                        });
-            // 1.5 hours later
-            CHECK(forecast.hourly[1] == WeatherHourly {
-                                            .time = 1765011600 + 5400,
-                                            .wind_direction = 360,
-                                            .temperature = -2,
-                                            .condition = WeatherCondition::kSnow,
-                                            .rain_probability = 70,
-                                            .wind_speed = 20,
-                                        });
-        }
-        AND_THEN("the daily forecast is decoded")
-        {
-            REQUIRE(forecast.daily.size() == 3);
-            CHECK(forecast.daily[0] == WeatherDaily {
-                                           .wind_direction = 0,
-                                           .temperature_high = 3,
-                                           .temperature_low = -6,
-                                           .condition = WeatherCondition::kFewClouds,
-                                           .rain_probability = 10,
-                                           .wind_speed = 8,
-                                       });
-            CHECK(forecast.daily[1] == WeatherDaily {
-                                           .wind_direction = 270,
-                                           .temperature_high = 5,
-                                           .temperature_low = 0,
-                                           .condition = WeatherCondition::kShowers,
-                                           .rain_probability = 80,
-                                           .wind_speed = 30,
-                                       });
-            CHECK(forecast.daily[2] == WeatherDaily {
-                                           .wind_direction = 358,
-                                           .temperature_high = -1,
-                                           .temperature_low = -9,
-                                           .condition = WeatherCondition::kThunderstorm,
-                                           .rain_probability = 100,
-                                           .wind_speed = 12,
-                                       });
-        }
-        AND_THEN("the current weather is still decoded")
-        {
-            CHECK(weather.temperature == -3);
-            CHECK(weather.feels_like == -8);
-        }
-    }
-
-    WHEN("the forecasts are empty")
-    {
-        builder.U8(0).U8(0);
-
-        auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
-
-        THEN("there's no forecast, and no hourly timestamp")
-        {
-            REQUIRE(decoded);
-            CHECK(decoded->forecast.hourly.empty());
-            CHECK(decoded->forecast.daily.empty());
-        }
-    }
-
-    WHEN("the largest forecasts arrive")
-    {
-        // As many as Gadgetbridge sends, with the value of each field the entry index
+        // As many as Gadgetbridge sends: hours with a timestamp, days, 6 fields each
         constexpr auto kHours = 25;
         constexpr auto kDays = 7;
 
@@ -1339,74 +1241,24 @@ TEST_CASE("version 2 weather data is decoded")
         // Data Gadgetbridge might add in the future
         builder.U8(1).U8(2);
 
-        THEN("by default, the first 12 hours and all days are kept")
+        THEN("they are ignored, and the current weather decoded")
         {
             auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
             REQUIRE(decoded);
-            const auto& [weather, forecast] = *decoded;
-
-            REQUIRE(forecast.hourly.size() == 12);
-            REQUIRE(forecast.daily.size() == kDays);
-            CHECK(forecast.hourly.back() == WeatherHourly {
-                                                .time = 1765011600 + 11 * 360,
-                                                .wind_direction = 22,
-                                                .temperature = 11,
-                                                .condition = WeatherCondition::kUnknown,
-                                                .rain_probability = 11,
-                                                .wind_speed = 11,
-                                            });
-            CHECK(forecast.daily.back().rain_probability == 6);
+            CHECK(decoded->temperature == -3);
+            CHECK(decoded->feels_like == -8);
         }
+    }
 
-        THEN("all can be kept")
+    WHEN("truncated forecasts arrive")
+    {
+        builder.U8(2).U32(1765011600).U8(0).U8(15).U8(-4);
+
+        THEN("they are ignored as well")
         {
-            auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64(),
-                                                                 {.hours = kHours, .days = kDays});
+            auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64());
             REQUIRE(decoded);
-            const auto& [weather, forecast] = *decoded;
-
-            REQUIRE(forecast.hourly.size() == kHours);
-            REQUIRE(forecast.daily.size() == kDays);
-            CHECK(forecast.hourly.back().time == 1765011600 + 24 * 360);
-            CHECK(forecast.hourly.back().rain_probability == 24);
-            CHECK(forecast.daily.back().rain_probability == 6);
-        }
-
-        THEN("fewer can be kept, which are still correct")
-        {
-            auto decoded =
-                GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64(), {.hours = 2, .days = 1});
-            REQUIRE(decoded);
-            const auto& [weather, forecast] = *decoded;
-
-            REQUIRE(forecast.hourly.size() == 2);
-            REQUIRE(forecast.daily.size() == 1);
-            CHECK(forecast.hourly[1] == WeatherHourly {
-                                            .time = 1765011600 + 360,
-                                            .wind_direction = 2,
-                                            .temperature = 1,
-                                            .condition = WeatherCondition::kThunderstorm,
-                                            .rain_probability = 1,
-                                            .wind_speed = 1,
-                                        });
-            CHECK(forecast.daily[0] == WeatherDaily {
-                                           .wind_direction = 0,
-                                           .temperature_high = 0,
-                                           .temperature_low = 0,
-                                           .condition = WeatherCondition::kThunderstorm,
-                                           .rain_probability = 0,
-                                           .wind_speed = 0,
-                                       });
-        }
-
-        THEN("none can be kept")
-        {
-            auto decoded =
-                GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64(), {.hours = 0, .days = 0});
-            REQUIRE(decoded);
-            CHECK(decoded->forecast.hourly.empty());
-            CHECK(decoded->forecast.daily.empty());
-            CHECK(decoded->weather.temperature == -3);
+            CHECK(decoded->temperature == -3);
         }
     }
 
@@ -1419,7 +1271,7 @@ TEST_CASE("version 2 weather data is decoded")
         {
             auto decoded = GadgetBridgeProtocol::DecodeWeatherV2(base64);
             REQUIRE(decoded);
-            CHECK(decoded->weather.temperature == -3);
+            CHECK(decoded->temperature == -3);
         }
     }
 
@@ -1430,25 +1282,6 @@ TEST_CASE("version 2 weather data is decoded")
         THEN("it's rejected")
         {
             CHECK(GadgetBridgeProtocol::DecodeWeatherV2(builder.ToBase64()) == std::nullopt);
-        }
-    }
-
-    WHEN("the forecasts are truncated")
-    {
-        WeatherV2Builder hourly = builder;
-        hourly.U8(2).U32(1765011600).U8(0).U8(15).U8(-4);
-
-        WeatherV2Builder no_daily = builder;
-        no_daily.U8(0);
-
-        WeatherV2Builder daily = builder;
-        daily.U8(0).U8(2).U8(3).U8(5);
-
-        THEN("they are rejected")
-        {
-            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(hourly.ToBase64()) == std::nullopt);
-            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(no_daily.ToBase64()) == std::nullopt);
-            CHECK(GadgetBridgeProtocol::DecodeWeatherV2(daily.ToBase64()) == std::nullopt);
         }
     }
 
@@ -1502,7 +1335,6 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
     state.Set<AS::clock>(1765000000);
 
     REQUIRE(state.Get<AS::weather>()->valid == false);
-    REQUIRE(state.Get<AS::weather_forecast>()->daily.empty());
 
     WHEN("version 1 weather arrives")
     {
@@ -1529,19 +1361,15 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
             CHECK(weather->wind_speed == 13);
             CHECK(weather->wind_direction == 225);
         }
-        AND_THEN("version 2 is requested, for the forecasts")
+        AND_THEN("version 2 is requested, for the details")
         {
             CHECK(srv.notified[tx[0]] == kWeatherRequest);
         }
-        AND_THEN("there's still no forecast")
-        {
-            CHECK(state.Get<AS::weather_forecast>()->updated == 0);
-        }
     }
 
-    WHEN("version 2 weather arrives")
+    WHEN("version 2 weather arrives, with forecasts")
     {
-        // 13 hours (one more than kept by default) and one day
+        // 13 hours and one day, which are ignored
         WeatherV2Builder builder;
         builder.Current().U8(13).U32(1765000800);
         for (auto i = 0; i < 13 * 6; i++)
@@ -1562,15 +1390,6 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
             CHECK(weather->description == "light rain");
             CHECK(weather->temperature == -3);
             CHECK(weather->sunrise == 1765008000);
-        }
-        AND_THEN("the forecast is stored, up to the default limits")
-        {
-            auto forecast = state.Get<AS::weather_forecast>();
-            CHECK(forecast->updated == 1765000000);
-            REQUIRE(forecast->hourly.size() == 12);
-            CHECK(forecast->hourly.back().time == 1765000800 + 11 * 360);
-            REQUIRE(forecast->daily.size() == 1);
-            CHECK(forecast->daily[0].temperature_high == 3);
         }
         AND_THEN("nothing is requested")
         {
@@ -1600,16 +1419,12 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
                 CHECK(weather->humidity == 0);
                 CHECK(weather->wind_speed == 0);
             }
-            AND_THEN("the details and forecasts are kept until requested again")
+            AND_THEN("the details are kept until requested again")
             {
                 auto weather = state.Get<AS::weather>();
                 CHECK(weather->sunrise == 1765008000);
                 CHECK(weather->feels_like == -8);
                 CHECK(srv.notified[tx[0]] == kWeatherRequest);
-
-                auto forecast = state.Get<AS::weather_forecast>();
-                CHECK(forecast->updated == 1765000000);
-                CHECK(forecast->daily.size() == 1);
             }
         }
 
@@ -1632,7 +1447,6 @@ TEST_CASE_FIXTURE(Fixture, "weather from Gadgetbridge is stored")
                 auto weather = state.Get<AS::weather>();
                 CHECK(weather->location == "Göteborg");
                 CHECK(weather->temperature == -3);
-                CHECK(state.Get<AS::weather_forecast>()->daily.size() == 1);
                 CHECK(srv.notified[tx[0]] == "");
             }
         }

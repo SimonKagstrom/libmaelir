@@ -21,8 +21,7 @@ public:
     GadgetBridge(hal::IBleServer& server,
                  ApplicationState& state,
                  PostOffice<MSG::AllMessages>& post_office,
-                 size_t max_line_length = LineCollector::kDefaultMaxLineLength,
-                 WeatherForecastLimits forecast_limits = {});
+                 size_t max_line_length = LineCollector::kDefaultMaxLineLength);
 
 private:
     // From PooledThreadBase

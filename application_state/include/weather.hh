@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 /// Simplified OpenWeatherMap condition codes (which Gadgetbridge uses)
 enum class WeatherCondition : uint8_t
@@ -22,43 +21,6 @@ enum class WeatherCondition : uint8_t
     kThunderstorm, // 2xx
 
     kValueCount,
-};
-
-/// A forecast hour. Units as in Weather
-struct WeatherHourly
-{
-    uint32_t time; ///< Seconds since the epoch
-    uint16_t wind_direction;
-    int8_t temperature;
-    WeatherCondition condition;
-    uint8_t rain_probability;
-    uint8_t wind_speed;
-
-    bool operator==(const WeatherHourly& other) const = default;
-};
-
-/// A forecast day, from tomorrow on. Units as in Weather
-struct WeatherDaily
-{
-    uint16_t wind_direction;
-    int8_t temperature_high;
-    int8_t temperature_low;
-    WeatherCondition condition;
-    uint8_t rain_probability;
-    uint8_t wind_speed;
-
-    bool operator==(const WeatherDaily& other) const = default;
-};
-
-/// The forecasts, kept apart from the (more often updated) current weather
-struct WeatherForecast
-{
-    std::vector<WeatherHourly> hourly; ///< Usually from the current hour on
-    std::vector<WeatherDaily> daily;   ///< From tomorrow on
-
-    uint32_t updated; ///< The clock when received
-
-    bool operator==(const WeatherForecast& other) const = default;
 };
 
 /// The current weather. Sorted by size
