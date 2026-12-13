@@ -31,6 +31,12 @@ struct CalendarEvent
                ToLocalTime(start, timezone_minutes).second_of_day == 0;
     }
 
+    /// If it's ongoing at the time, i.e., started but not ended
+    constexpr bool IsOngoing(uint32_t utc) const
+    {
+        return start <= utc && static_cast<uint64_t>(start) + duration > utc;
+    }
+
     bool operator==(const CalendarEvent& other) const = default;
 };
 
@@ -40,6 +46,32 @@ struct Calendar
     std::vector<CalendarEvent> events; ///< Sorted by start
 
     uint32_t updated; ///< The clock when received, or 0 if never
+
+    /**
+     * @brief The ongoing or next event today, or nullptr if none. All-day events are left out,
+     * since they would hide the rest of the day
+     *
+     * @param utc the time, e.g., AS::clock
+     * @param timezone_minutes the offset from UTC, e.g., AS::timezone
+     */
+    const CalendarEvent* NextToday(uint32_t utc, int16_t timezone_minutes) const
+    {
+        const auto today = ToLocalTime(utc, timezone_minutes).day;
+
+        for (const auto& event : events)
+        {
+            if (event.IsAllDay(timezone_minutes) ||
+                static_cast<uint64_t>(event.start) + event.duration <= utc)
+            {
+                continue;
+            }
+
+            // Sorted, so the rest start later
+            return ToLocalTime(event.start, timezone_minutes).day <= today ? &event : nullptr;
+        }
+
+        return nullptr;
+    }
 
     bool operator==(const Calendar& other) const = default;
 };
