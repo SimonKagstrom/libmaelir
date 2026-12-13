@@ -341,7 +341,8 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     m_mailbox = m_post_office.Subscribe<MSG::answer_call,
                                         MSG::decline_call,
                                         MSG::hangup_call,
-                                        MSG::user_dismissed_message>(notifier);
+                                        MSG::user_dismissed_message,
+                                        MSG::send_steps>(notifier);
 }
 
 void
@@ -391,6 +392,11 @@ GadgetBridgeProtocol::Poll()
     if (just_connected)
     {
         RequestWeather();
+        // Counted while disconnected
+        if (m_unsent_steps > 0)
+        {
+            SendUnsentSteps();
+        }
     }
 
 
@@ -411,6 +417,10 @@ GadgetBridgeProtocol::Poll()
                      .Add("id", static_cast<int32_t>(msg->id))
                      .Add("n", "DISMISS")
                      .ToString());
+        })
+        .On<MSG::send_steps>([this](auto msg) {
+            m_unsent_steps += msg->steps;
+            SendUnsentSteps();
         });
 }
 
@@ -847,6 +857,20 @@ GadgetBridgeProtocol::CallEnded()
 {
     m_state.Set<AS::call_ongoing>(false);
     m_call_timeout = nullptr;
+}
+
+void
+GadgetBridgeProtocol::SendUnsentSteps()
+{
+    if (!m_state_cache.Get<AS::bluetooth::connected>())
+    {
+        return;
+    }
+
+    // An activity sample, as the Bangle.js sends every 10 minutes. Gadgetbridge stores it with
+    // the time of reception, and sums the steps
+    Send(JsonWriter().Add("t", "act").Add("stp", m_unsent_steps).ToString());
+    m_unsent_steps = 0;
 }
 
 void

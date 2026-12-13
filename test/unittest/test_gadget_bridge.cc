@@ -1001,6 +1001,107 @@ TEST_CASE_FIXTURE(Fixture, "the charging state is sent to Gadgetbridge")
     }
 }
 
+TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
+{
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    WHEN("the phone is connected")
+    {
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+        srv.notified[tx[0]].clear();
+
+        AND_WHEN("steps are reported")
+        {
+            post_office.Send<MSG::send_steps>({42});
+            DoRunLoop();
+
+            THEN("they are sent as an activity sample")
+            {
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"stp\":42}\r\n");
+            }
+
+            AND_WHEN("more steps are reported")
+            {
+                srv.notified[tx[0]].clear();
+                post_office.Send<MSG::send_steps>({7});
+                DoRunLoop();
+
+                THEN("only the new steps are sent")
+                {
+                    CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"stp\":7}\r\n");
+                }
+            }
+        }
+
+        AND_WHEN("zero steps are reported")
+        {
+            post_office.Send<MSG::send_steps>({0});
+            DoRunLoop();
+
+            THEN("an activity sample is still sent")
+            {
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"stp\":0}\r\n");
+            }
+        }
+    }
+
+    WHEN("steps are reported while disconnected")
+    {
+        post_office.Send<MSG::send_steps>({10});
+        DoRunLoop();
+        post_office.Send<MSG::send_steps>({5});
+        DoRunLoop();
+
+        THEN("nothing is sent")
+        {
+            CHECK(srv.notified[tx[0]] == "");
+        }
+
+        AND_WHEN("the phone connects")
+        {
+            state.Set<AS::bluetooth::connected>(true);
+            DoRunLoop();
+
+            THEN("the sum is sent after the status and weather request")
+            {
+                CHECK(srv.notified[tx[0]] ==
+                      std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest +
+                          "{\"t\":\"act\",\"stp\":15}\r\n");
+            }
+
+            AND_WHEN("the phone reconnects")
+            {
+                state.Set<AS::bluetooth::connected>(false);
+                DoRunLoop();
+                srv.notified[tx[0]].clear();
+                state.Set<AS::bluetooth::connected>(true);
+                DoRunLoop();
+
+                THEN("the steps are not sent again")
+                {
+                    CHECK(srv.notified[tx[0]] ==
+                          std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
+                              kWeatherRequest);
+                }
+            }
+        }
+    }
+
+    WHEN("the phone connects without unsent steps")
+    {
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+
+        THEN("no activity sample is sent")
+        {
+            CHECK(srv.notified[tx[0]] ==
+                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "the time from Gadgetbridge is forwarded")
 {
     NullEventNotifier notifier;

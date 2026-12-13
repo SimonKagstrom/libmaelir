@@ -111,6 +111,8 @@ private:
     // Set AS::call_ongoing, and (re)start the timeout
     void CallStarted();
     void CallEnded();
+    // Send the steps not yet sent, if connected
+    void SendUnsentSteps();
     void Send(std::string json);
 
     std::function<void(std::string_view)> m_sender {[](auto) {}};
@@ -132,6 +134,8 @@ private:
     etl::vector<StoredEvent, kStoredCalendarEvents> m_calendar;
     // The clock when an event was last received, but at least 1 (also before the clock is set)
     uint32_t m_calendar_updated {0};
+    // From MSG::send_steps, not yet sent, e.g., while disconnected
+    uint32_t m_unsent_steps {0};
     // Set when an event was dropped, which Gadgetbridge then won't send again by itself
     bool m_calendar_overflow {false};
 

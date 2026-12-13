@@ -55,6 +55,13 @@ struct user_dismissed_message
     uint32_t id;
 };
 
+// The steps since the last time, e.g., every 10 minutes. Sent to the phone when connected, and
+// otherwise added to the next
+struct send_steps
+{
+    uint32_t steps;
+};
+
 using GadgetBridgeMessages = std::tuple<incoming_call,
                                         answer_call,
                                         decline_call,
@@ -63,6 +70,7 @@ using GadgetBridgeMessages = std::tuple<incoming_call,
                                         call_started,
                                         message,
                                         dismiss_message,
-                                        user_dismissed_message>;
+                                        user_dismissed_message,
+                                        send_steps>;
 
 } // namespace MSG
