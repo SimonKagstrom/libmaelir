@@ -90,6 +90,61 @@ GetNumber(const cJSON* item)
     return item->valuedouble;
 }
 
+// The value of an item, or nullopt if missing (nullptr) or of another type
+template <typename T>
+std::optional<T>
+Convert(const cJSON* item)
+{
+    if constexpr (std::is_same_v<T, std::string>)
+    {
+        if (!cJSON_IsString(item) || !IsValidUtf8(item->valuestring))
+        {
+            return std::nullopt;
+        }
+
+        return item->valuestring;
+    }
+    else if constexpr (std::is_same_v<T, bool>)
+    {
+        if (!cJSON_IsBool(item))
+        {
+            return std::nullopt;
+        }
+
+        return cJSON_IsTrue(item);
+    }
+    else if constexpr (std::is_same_v<T, double>)
+    {
+        return GetNumber(item);
+    }
+    else if constexpr (std::is_same_v<T, float>)
+    {
+        // Also finite as a float, i.e., not e.g., 1e39
+        const auto value = GetNumber(item).transform([](auto v) { return static_cast<float>(v); });
+        if (!value || !std::isfinite(*value))
+        {
+            return std::nullopt;
+        }
+
+        return value;
+    }
+    else
+    {
+        static_assert(std::is_integral_v<T>);
+
+        // Whole numbers in range. The maximum + 1 is exact as a double, unlike the maximum
+        const auto value = GetNumber(item);
+        if (!value || std::trunc(*value) != *value ||
+            *value < static_cast<double>(std::numeric_limits<T>::min()) ||
+            *value >= static_cast<double>(std::numeric_limits<T>::max()) + 1.0)
+        {
+            return std::nullopt;
+        }
+
+        return static_cast<T>(*value);
+    }
+}
+
 } // namespace
 
 void
@@ -141,47 +196,30 @@ template <typename T>
 std::optional<T>
 JsonObject::Get(std::string_view key) const
 {
-    const auto item = Find(key);
+    return Convert<T>(Find(key));
+}
 
-    if constexpr (std::is_same_v<T, std::string>)
+template <typename T>
+std::vector<T>
+JsonObject::GetArray(std::string_view key) const
+{
+    std::vector<T> out;
+
+    const auto array = Find(key);
+    if (!cJSON_IsArray(array))
     {
-        if (!cJSON_IsString(item) || !IsValidUtf8(item->valuestring))
+        return out;
+    }
+
+    for (auto element = array->child; element; element = element->next)
+    {
+        if (auto value = Convert<T>(element))
         {
-            return std::nullopt;
+            out.push_back(std::move(*value));
         }
-
-        return item->valuestring;
     }
-    else if constexpr (std::is_same_v<T, double>)
-    {
-        return GetNumber(item);
-    }
-    else if constexpr (std::is_same_v<T, float>)
-    {
-        // Also finite as a float, i.e., not e.g., 1e39
-        const auto value = GetNumber(item).transform([](auto v) { return static_cast<float>(v); });
-        if (!value || !std::isfinite(*value))
-        {
-            return std::nullopt;
-        }
 
-        return value;
-    }
-    else
-    {
-        static_assert(std::is_integral_v<T>);
-
-        // Whole numbers in range. The maximum + 1 is exact as a double, unlike the maximum
-        const auto value = GetNumber(item);
-        if (!value || std::trunc(*value) != *value ||
-            *value < static_cast<double>(std::numeric_limits<T>::min()) ||
-            *value >= static_cast<double>(std::numeric_limits<T>::max()) + 1.0)
-        {
-            return std::nullopt;
-        }
-
-        return static_cast<T>(*value);
-    }
+    return out;
 }
 
 std::vector<JsonObject>
@@ -222,7 +260,15 @@ JsonObject::Find(std::string_view key) const
 }
 
 template std::optional<std::string> JsonObject::Get(std::string_view) const;
+template std::optional<bool> JsonObject::Get(std::string_view) const;
 template std::optional<int64_t> JsonObject::Get(std::string_view) const;
 template std::optional<uint32_t> JsonObject::Get(std::string_view) const;
 template std::optional<float> JsonObject::Get(std::string_view) const;
 template std::optional<double> JsonObject::Get(std::string_view) const;
+
+template std::vector<std::string> JsonObject::GetArray(std::string_view) const;
+template std::vector<bool> JsonObject::GetArray(std::string_view) const;
+template std::vector<int64_t> JsonObject::GetArray(std::string_view) const;
+template std::vector<uint32_t> JsonObject::GetArray(std::string_view) const;
+template std::vector<float> JsonObject::GetArray(std::string_view) const;
+template std::vector<double> JsonObject::GetArray(std::string_view) const;

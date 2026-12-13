@@ -15,8 +15,8 @@ struct cJSON;
  * A parsed JSON object, where values are type checked when read.
  *
  * A value of another type reads as std::nullopt, like a missing one, without making the rest of
- * the object invalid. Get() is available for std::string (valid UTF-8), int64_t, uint32_t, float
- * and double (finite). Integers are stored as doubles, so exact up to 2^53.
+ * the object invalid. Get() is available for std::string (valid UTF-8), bool, int64_t, uint32_t,
+ * float and double (finite). Integers are stored as doubles, so exact up to 2^53.
  */
 class JsonObject
 {
@@ -33,6 +33,13 @@ public:
     /** The value of a key, or std::nullopt if missing or of another type */
     template <typename T>
     std::optional<T> Get(std::string_view key) const;
+
+    /**
+     * The values of an array value, for the same types as Get(). Elements of other types are
+     * left out, and a non-array value gives an empty vector.
+     */
+    template <typename T>
+    std::vector<T> GetArray(std::string_view key) const;
 
     /**
      * The objects of an array value. Other elements are left out, as is a non-array value.

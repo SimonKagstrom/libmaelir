@@ -49,6 +49,26 @@ Quote(std::string_view s)
     return out;
 }
 
+void
+AppendInteger(std::string& out, int64_t value)
+{
+    // By hand, since std::format and std::to_chars (a 201 byte table) use much more stack
+    std::array<char, 24> buffer;
+    auto first = buffer.end();
+    auto magnitude = value < 0 ? 0 - static_cast<uint64_t>(value) : static_cast<uint64_t>(value);
+    do
+    {
+        *--first = static_cast<char>('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude != 0);
+    if (value < 0)
+    {
+        *--first = '-';
+    }
+
+    out.append(first, buffer.end());
+}
+
 } // namespace
 
 JsonWriter&
@@ -72,22 +92,26 @@ JsonWriter::Add(std::string_view key, bool value)
 JsonWriter&
 JsonWriter::AddInteger(std::string_view key, int64_t value)
 {
-    // By hand, since std::format and std::to_chars (a 201 byte table) use much more stack
-    std::array<char, 24> buffer;
-    auto first = buffer.end();
-    auto magnitude = value < 0 ? 0 - static_cast<uint64_t>(value) : static_cast<uint64_t>(value);
-    do
-    {
-        *--first = static_cast<char>('0' + magnitude % 10);
-        magnitude /= 10;
-    } while (magnitude != 0);
-    if (value < 0)
-    {
-        *--first = '-';
-    }
-
     AddKey(key);
-    m_members.append(first, buffer.end());
+    AppendInteger(m_members, value);
+
+    return *this;
+}
+
+JsonWriter&
+JsonWriter::Add(std::string_view key, std::span<const int64_t> values)
+{
+    AddKey(key);
+    m_members += '[';
+    for (auto i = 0uz; i < values.size(); i++)
+    {
+        if (i != 0)
+        {
+            m_members += ',';
+        }
+        AppendInteger(m_members, values[i]);
+    }
+    m_members += ']';
 
     return *this;
 }

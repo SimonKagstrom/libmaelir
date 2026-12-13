@@ -15,10 +15,13 @@ TEST_SUITE_BEGIN("json_object");
 TEST_CASE("a JSON object is parsed")
 {
     auto json = JsonObject::Parse(
-        R"( {"s": "aå\"b", "i": -2, "u": 4294967295, "f": 59.5, "o": {"x": [1, {"y": null}]}} )");
+        R"( {"s": "aå\"b", "i": -2, "u": 4294967295, "f": 59.5, "o": {"x": [1, {"y": null}]},
+             "t": true, "false": false} )");
     REQUIRE(json);
 
     CHECK(json->Get<std::string>("s") == "aå\"b");
+    CHECK(json->Get<bool>("t") == true);
+    CHECK(json->Get<bool>("false") == false);
     CHECK(json->Get<int64_t>("i") == -2);
     CHECK(json->Get<uint32_t>("u") == 4294967295u);
     CHECK(json->Get<double>("f") == 59.5);
@@ -77,6 +80,11 @@ TEST_CASE("values of the wrong type read as missing")
     CHECK_FALSE(json->Get<double>("n"));
     CHECK_FALSE(json->Get<double>("a"));
     CHECK_FALSE(json->Get<std::string>("o"));
+    // No implicit conversion to bool
+    CHECK_FALSE(json->Get<bool>("s"));
+    CHECK_FALSE(json->Get<bool>("str"));
+    CHECK_FALSE(json->Get<bool>("n"));
+    CHECK_FALSE(json->Get<bool>("missing"));
 
     // The rest are still valid
     CHECK(json->Get<int64_t>("neg") == -1);
@@ -151,6 +159,39 @@ TEST_CASE("the objects of an array are read")
     CHECK(json->GetObjects("missing").empty());
 }
 
+TEST_CASE("the values of an array are read")
+{
+    auto json = JsonObject::Parse(R"({"i": [1, -2, 1.5, "3", null, {}, [4], 9007199254740992, 5],
+                                      "s": ["a", 1, "b", "å"], "b": [true, 0, false],
+                                      "f": [0.5, 1e39, "x"], "u": [-1, 4294967295, 4294967296],
+                                      "empty": [], "number": 1, "o": {"x": 1}})");
+    REQUIRE(json);
+
+    // Elements of other types are left out, the rest kept in order
+    CHECK(json->GetArray<int64_t>("i") == std::vector<int64_t> {1, -2, 9007199254740992, 5});
+    CHECK(json->GetArray<std::string>("s") == std::vector<std::string> {"a", "b", "å"});
+    CHECK(json->GetArray<bool>("b") == std::vector<bool> {true, false});
+    CHECK(json->GetArray<double>("f") == std::vector<double> {0.5, 1e39});
+    CHECK(json->GetArray<float>("f") == std::vector<float> {0.5f});
+    CHECK(json->GetArray<uint32_t>("u") == std::vector<uint32_t> {4294967295u});
+
+    CHECK(json->GetArray<int64_t>("empty").empty());
+    CHECK(json->GetArray<std::string>("i") == std::vector<std::string> {"3"});
+    CHECK(json->GetArray<bool>("i").empty());
+
+    // Not arrays
+    CHECK(json->GetArray<int64_t>("number").empty());
+    CHECK(json->GetArray<int64_t>("o").empty());
+    CHECK(json->GetArray<int64_t>("missing").empty());
+
+    // From an object in an array
+    auto nested = JsonObject::Parse(R"({"a": [{"ids": [7, 8]}]})");
+    REQUIRE(nested);
+    auto objects = nested->GetObjects("a");
+    REQUIRE(objects.size() == 1);
+    CHECK(objects[0].GetArray<int64_t>("ids") == std::vector<int64_t> {7, 8});
+}
+
 TEST_CASE("a JSON object is written")
 {
     CHECK(JsonWriter().ToString() == "{}");
@@ -180,6 +221,28 @@ TEST_CASE("a JSON object is written")
     CHECK(json->Get<std::string>("ctrl") == "\r\t\x01\x1f");
     CHECK(json->Get<int64_t>("id") == -2);
     CHECK(json->Get<int64_t>("min") == std::numeric_limits<int64_t>::min());
+}
+
+TEST_CASE("an array of integers is written")
+{
+    const auto ids = std::vector<int64_t> {7, -1, 9007199254740992};
+
+    const auto text = JsonWriter()
+                          .Add("t", "force_calendar_sync")
+                          .Add("ids", ids)
+                          .Add("none", std::span<const int64_t> {})
+                          .Add("one", std::vector<int64_t> {42})
+                          .ToString();
+
+    CHECK(text ==
+          R"({"t":"force_calendar_sync","ids":[7,-1,9007199254740992],"none":[],"one":[42]})");
+
+    // And read back
+    auto json = JsonObject::Parse(text);
+    REQUIRE(json);
+    CHECK(json->GetArray<int64_t>("ids") == ids);
+    CHECK(json->GetArray<int64_t>("none").empty());
+    CHECK(json->GetArray<int64_t>("one") == std::vector<int64_t> {42});
 }
 
 TEST_SUITE_END();

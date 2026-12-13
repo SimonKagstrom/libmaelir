@@ -2,6 +2,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -29,6 +30,9 @@ public:
     {
         return AddInteger(key, static_cast<int64_t>(value));
     }
+
+    /** Add an array of integers */
+    JsonWriter& Add(std::string_view key, std::span<const int64_t> values);
 
     /** The object */
     std::string ToString() const;
