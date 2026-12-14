@@ -1,5 +1,6 @@
 application_state:
   demo_mode: false
+  night_mode: false
   wifi_connected: false
   bluetooth:
     enabled: true

@@ -17,6 +17,9 @@
  * own.
  *
  * In AS::demo_mode, the minute ticks don't update AS::clock, which is then set by the demo.
+ *
+ * In AS::night_mode, the clock doesn't tick, so that the CPU can sleep. It's updated
+ * immediately when night mode is left.
  */
 class ClockHandler : public PooledThreadBase
 {
@@ -39,8 +42,8 @@ private:
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
     os::TimerHandle m_tick_timer;
 
-    ListenerCookie m_gps_listener;
-    ApplicationState::PartialReadOnlyCache<AS::gps_utc> m_state_cache;
+    ListenerCookie m_state_listener;
+    ApplicationState::PartialReadOnlyCache<AS::gps_utc, AS::night_mode> m_state_cache;
 
     uint32_t m_utc {0};
     // The time stamp of the last update, and the time since then not yet added to m_utc

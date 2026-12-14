@@ -20,6 +20,11 @@ parameters:
   demo_mode:
     type: bool
 
+  # Nothing is shown, so periodic work can stop. E.g., the clock doesn't tick, and is updated
+  # when night mode is left
+  night_mode:
+    type: bool
+
   position:
     type: struct GpsData
 

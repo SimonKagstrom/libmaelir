@@ -5,7 +5,7 @@
 ClockHandler::ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>& post_office)
     : m_state(state)
     , m_mailbox(post_office.Subscribe<MSG::network_time>(*this))
-    , m_gps_listener(m_state.AttachListener<AS::gps_utc>(*this))
+    , m_state_listener(m_state.AttachListener<AS::gps_utc, AS::night_mode>(*this))
     , m_state_cache(m_state)
 {
 }
@@ -28,10 +28,23 @@ ClockHandler::OnActivation()
     });
 
     // Only changes, i.e., not a value from a fix which has since been lost
-    m_state_cache.Pull().OnNewValue<AS::gps_utc>([this](auto gps_utc) {
-        SetTime(gps_utc);
-        StartTimerTick();
-    });
+    m_state_cache.Pull()
+        .OnNewValue<AS::gps_utc>([this](auto gps_utc) {
+            SetTime(gps_utc);
+            StartTimerTick();
+        })
+        .OnNewValue<AS::night_mode>([this](auto night_mode) {
+            if (night_mode)
+            {
+                m_tick_timer = nullptr;
+            }
+            else if (m_utc != 0)
+            {
+                // Only if the time is known, since AS::clock is 0 until then
+                Tick();
+                StartTimerTick();
+            }
+        });
 
     return std::nullopt;
 }

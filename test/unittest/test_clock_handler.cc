@@ -40,6 +40,12 @@ public:
         RunLoopWhileReady();
     }
 
+    void SetNightMode(bool night_mode)
+    {
+        state.Set<AS::night_mode>(night_mode);
+        RunLoopWhileReady();
+    }
+
     ApplicationState state;
     PostOffice<MSG::AllMessages> post_office;
 
@@ -355,6 +361,68 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
         {
             CHECK(state.Get<AS::clock>() == kTime);
             CHECK(state.Get<AS::timezone>() == 120);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the clock doesn't tick in night mode")
+{
+    SendTime(kTime);
+
+    WHEN("night mode is entered")
+    {
+        SetNightMode(true);
+        AdvanceTimeAndRunLoop(1h);
+
+        THEN("the clock is unchanged")
+        {
+            CHECK(state.Get<AS::clock>() == kTime);
+        }
+
+        AND_WHEN("night mode is left in the middle of a second")
+        {
+            AdvanceTimeAndRunLoop(500ms);
+            SetNightMode(false);
+
+            THEN("the clock is updated immediately, to the second")
+            {
+                CHECK(state.Get<AS::clock>() == kTime + 3600);
+            }
+
+            AND_THEN("it ticks at the next minute boundary again")
+            {
+                AdvanceTimeAndRunLoop(25499ms);
+                CHECK(state.Get<AS::clock>() == kTime + 3600);
+                AdvanceTimeAndRunLoop(1ms);
+                CHECK(state.Get<AS::clock>() == Minute(kTime + 3600) + 60);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "night mode before a time is received")
+{
+    AdvanceTimeAndRunLoop(5s);
+    SetNightMode(true);
+    AdvanceTimeAndRunLoop(1h);
+    SetNightMode(false);
+
+    THEN("the clock stays unset")
+    {
+        CHECK(state.Get<AS::clock>() == 0);
+
+        AdvanceTimeAndRunLoop(1h);
+        CHECK(state.Get<AS::clock>() == 0);
+    }
+
+    AND_WHEN("a time is received")
+    {
+        SendTime(kTime);
+        AdvanceTimeAndRunLoop(26s);
+
+        THEN("the clock ticks normally")
+        {
+            CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
         }
     }
 }
