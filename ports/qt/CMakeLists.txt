@@ -10,6 +10,7 @@ add_subdirectory(pm_host)
 add_subdirectory(nvm_host)
 add_subdirectory(os)
 add_subdirectory(libmaelir_target_host)
+add_subdirectory(wakeup_histogram_qt)
 
 # For the host
 add_library(os_implementation ALIAS os_qt)

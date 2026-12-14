@@ -59,6 +59,8 @@ add_executable(unittest_libmaelir
     test_time_string.cc
     test_timer_manager.cc
     test_post_office.cc
+    test_wakeup_histogram.cc
+    test_wakeup_histogram_enabler.cc
 )
 
 target_link_libraries(unittest_libmaelir
@@ -82,6 +84,8 @@ target_link_libraries(unittest_libmaelir
     timer_manager
     trompeloeil::trompeloeil
     unittest_messages
+    wakeup_histogram
+    wakeup_histogram_enabler
 )
 add_test(NAME unittest_libmaelir COMMAND unittest_libmaelir)
 

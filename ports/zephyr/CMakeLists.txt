@@ -13,6 +13,7 @@ add_subdirectory(os)
 add_subdirectory(pwm_zephyr)
 add_subdirectory(touch_zephyr)
 add_subdirectory(uart_zephyr)
+add_subdirectory(wakeup_histogram_zephyr)
 
 add_library(libmaelir_target ALIAS libmaelir_target_zephyr)
 add_library(os_implementation ALIAS os_zephyr)
