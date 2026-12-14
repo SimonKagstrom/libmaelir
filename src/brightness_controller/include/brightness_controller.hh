@@ -27,7 +27,7 @@ AutoBrightnessLevel(float sun_elevation, bool sun_rising, std::optional<Brightne
 /**
  * Sets the display brightness from AS::configuration::brightness_mode. In auto mode, the level
  * follows the sun elevation at the current position (the fallback position until there is a GPS
- * fix), and is re-evaluated once a minute.
+ * fix), and is re-evaluated when AS::clock changes, i.e., once a minute.
  */
 class BrightnessController : public PooledThreadBase
 {
@@ -60,6 +60,8 @@ private:
     ApplicationState& m_state;
     const Levels m_levels;
     ListenerCookie m_state_listener;
+    // Only attached in auto mode
+    ListenerCookie m_clock_listener;
 
     GpsPosition m_position;
     std::optional<BrightnessLevel> m_auto_level;

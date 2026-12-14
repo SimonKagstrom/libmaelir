@@ -71,6 +71,11 @@ BrightnessController::OnActivation()
     {
         // Start over when auto is selected again
         m_auto_level = std::nullopt;
+        m_clock_listener.Reset();
+    }
+    else if (!m_clock_listener)
+    {
+        m_clock_listener = m_state.AttachListener<AS::clock>(*this);
     }
 
     uint8_t percent = m_levels.day;
@@ -92,7 +97,7 @@ BrightnessController::OnActivation()
 
     m_display.SetBrightness(percent);
 
-    return 1min;
+    return std::nullopt;
 }
 
 uint8_t

@@ -1,8 +1,10 @@
 #include "brightness_controller.hh"
 #include "hal/mock/mock_display_brightness.hh"
+#include "job_pool_thread.hh"
 #include "mock_time.hh"
 #include "sun_elevation.hh"
 #include "test.hh"
+#include "thread_fixture.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +65,33 @@ public:
 
     ApplicationState state;
     MockDisplayBrightness display;
+};
+
+// Pooled, like on the target, to see what wakes it up
+class PooledFixture : public ThreadFixture
+{
+public:
+    // After the display expectations are set
+    void Start()
+    {
+        job_pool.AttachPooledThread(std::make_unique<BrightnessController>(
+            display, state, kLevels, kStockholm));
+        SetThread(&job_pool);
+
+        job_pool.Start("job_pool");
+        RunLoopWhileReady();
+    }
+
+    void SetClock(uint32_t utc)
+    {
+        state.Set<AS::clock>(utc);
+        RunLoopWhileReady();
+    }
+
+    ApplicationState state;
+    MockDisplayBrightness display;
+
+    JobPoolThread job_pool;
 };
 
 } // namespace
@@ -199,7 +228,8 @@ TEST_CASE_FIXTURE(Fixture, "the manual brightness modes are constant")
     state.Set<AS::configuration::brightness_mode>(BrightnessMode::kLow);
     {
         REQUIRE_CALL(display, SetBrightness(kLevels.dusk));
-        CHECK(controller.OnActivation() == 1min);
+        // Woken by the state, not periodically
+        CHECK(controller.OnActivation() == std::nullopt);
     }
 
     state.Set<AS::configuration::brightness_mode>(BrightnessMode::kMedium);
@@ -291,6 +321,70 @@ TEST_CASE_FIXTURE(Fixture,
             {
                 REQUIRE_CALL(display, SetBrightness(kLevels.day));
                 controller.OnActivation();
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(PooledFixture, "only auto brightness is updated when the clock changes")
+{
+    std::vector<uint8_t> brightness;
+    ALLOW_CALL(display, SetBrightness(_)).LR_SIDE_EFFECT(brightness.push_back(_1));
+
+    // Midnight in Stockholm
+    state.Set<AS::configuration::brightness_mode>(BrightnessMode::kAuto);
+    state.Set<AS::clock>(kWinterSolstice);
+    Start();
+    REQUIRE(brightness == std::vector<uint8_t> {kLevels.night});
+
+    WHEN("time passes without a clock change")
+    {
+        // E.g., in night mode
+        AdvanceTimeAndRunLoop(1h);
+
+        THEN("the brightness isn't updated")
+        {
+            CHECK(brightness.size() == 1);
+        }
+    }
+
+    WHEN("the clock changes in auto mode")
+    {
+        // The rising sun is low around noon
+        SetClock(kWinterSolstice + 10 * kHour);
+
+        THEN("the brightness follows")
+        {
+            CHECK(brightness == std::vector<uint8_t> {kLevels.night, kLevels.low_sun});
+        }
+    }
+
+    WHEN("a manual mode is selected")
+    {
+        state.Set<AS::configuration::brightness_mode>(BrightnessMode::kMax);
+        RunLoopWhileReady();
+        REQUIRE(brightness == std::vector<uint8_t> {kLevels.night, kLevels.day});
+
+        AND_WHEN("the clock changes")
+        {
+            SetClock(kWinterSolstice + 10 * kHour);
+
+            THEN("the brightness isn't updated")
+            {
+                CHECK(brightness.size() == 2);
+            }
+        }
+
+        AND_WHEN("auto is selected again, and the clock changes")
+        {
+            state.Set<AS::configuration::brightness_mode>(BrightnessMode::kAuto);
+            RunLoopWhileReady();
+            SetClock(kWinterSolstice + 10 * kHour);
+
+            THEN("the brightness follows the clock again")
+            {
+                CHECK(brightness == std::vector<uint8_t> {
+                                        kLevels.night, kLevels.day, kLevels.night, kLevels.low_sun});
             }
         }
     }
