@@ -85,8 +85,19 @@ private:
     void PushEvent(Event event);
 
     void RegisterService();
-    void StartAdvertising();
+    /**
+     * @brief Advertise, fast for a while (see SlowDownAdvertising()) or slowly
+     *
+     * @return true if advertising. Fails, e.g., if the last connection isn't recycled yet
+     */
+    bool StartAdvertising(bool fast = true);
     void StopAdvertising();
+    /**
+     * @brief Switch to the slow advertising once the fast has gone on long enough
+     *
+     * @return when to call this again, or nullopt if not advertising fast
+     */
+    std::optional<milliseconds> SlowDownAdvertising();
 
     // Notifications fail until the peer has subscribed, so connected is reported first then
     bool IsSubscribed() const;
@@ -107,6 +118,8 @@ private:
     bool m_started {false};
     bool m_enabled {true};
     bool m_advertising {false};
+    // When the fast advertising started, or nullopt if not advertising fast
+    std::optional<milliseconds> m_fast_advertising_start;
 
     // Set before the Bluetooth host is enabled
     IEventNotifier* m_notifier {nullptr};

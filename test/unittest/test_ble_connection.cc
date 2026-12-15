@@ -148,6 +148,30 @@ TEST_CASE_FIXTURE(Fixture, "the BLE server is polled only if it needs it")
                 CHECK(srv.polls == polls + 1);
             }
         }
+
+        WHEN("handling the events asks to be called again later, e.g., to slow the advertising")
+        {
+            srv.poll_interval = 30s;
+            srv.notifier->Notify();
+            RunLoopWhileReady();
+            srv.poll_interval = std::nullopt;
+            const auto polls = srv.polls;
+
+            THEN("it's called again then, and not after that")
+            {
+                AdvanceTimeAndRunLoop(29s);
+                CHECK(srv.polls == polls);
+
+                // Also from the activation, which the timer causes
+                AdvanceTimeAndRunLoop(1s);
+                const auto polls_then = srv.polls;
+                CHECK(polls_then > polls);
+
+                AdvanceTimeAndRunLoop(1min);
+                CHECK(srv.polls == polls_then);
+                CHECK(NextWakeupTime() == std::nullopt);
+            }
+        }
     }
 }
 

@@ -16,8 +16,15 @@ const bt_uuid_16 kPrimaryServiceUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_PRIMARY_VA
 const bt_uuid_16 kCharacteristicUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CHRC_VAL};
 const bt_uuid_16 kCccUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CCC_VAL};
 
-// As Espruino, to save power while still being reasonably quick to find
-constexpr auto kAdvertisingIntervalMs = 375;
+// As Espruino, to be quick to find for a while after advertising starts (at boot, on a disconnect
+// and when enabled again, e.g., after night mode)
+constexpr auto kFastAdvertisingIntervalMs = 375;
+constexpr auto kFastAdvertisingTime = 30s;
+// Then slower, since each advertising event wakes the CPU about 10 times. One of Apple's
+// recommended intervals (Accessory Design Guidelines), so iPhones find it too
+constexpr auto kSlowAdvertisingIntervalMs = 1285;
+// If switching to the slow advertising fails, since nothing else would restart it
+constexpr auto kAdvertisingRetryTime = 1s;
 
 // The advertising data is 31 bytes, of which the flags take 3 and the name header 2
 constexpr auto kMaxAdvertisedNameLength = 26u;
@@ -221,6 +228,7 @@ BleServerZephyr::PollEvents()
             m_conn = event.conn;
             // Advertising stops on a connection
             m_advertising = false;
+            m_fast_advertising_start = std::nullopt;
             if (!m_enabled)
             {
                 // Connected while advertising was being stopped
@@ -265,7 +273,34 @@ BleServerZephyr::PollEvents()
         }
     }
 
-    // PushEvent notifies instead
+    // PushEvent notifies of events instead, so this is only for the advertising
+    return SlowDownAdvertising();
+}
+
+std::optional<milliseconds>
+BleServerZephyr::SlowDownAdvertising()
+{
+    if (!m_fast_advertising_start || !m_enabled || m_conn)
+    {
+        m_fast_advertising_start = std::nullopt;
+        return std::nullopt;
+    }
+
+    const auto elapsed = os::GetTimeStamp() - *m_fast_advertising_start;
+    if (elapsed < kFastAdvertisingTime)
+    {
+        return kFastAdvertisingTime - elapsed;
+    }
+
+    // Restarted, since the interval can't be changed while advertising
+    StopAdvertising();
+    if (!StartAdvertising(false))
+    {
+        // Retried as if the fast advertising had just ended
+        m_fast_advertising_start = os::GetTimeStamp() - kFastAdvertisingTime;
+        return kAdvertisingRetryTime;
+    }
+
     return std::nullopt;
 }
 
@@ -414,8 +449,8 @@ BleServerZephyr::RegisterService()
     }
 }
 
-void
-BleServerZephyr::StartAdvertising()
+bool
+BleServerZephyr::StartAdvertising(bool fast)
 {
     static constexpr uint8_t kFlags = BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR;
 
@@ -436,8 +471,9 @@ BleServerZephyr::StartAdvertising()
     bt_le_adv_param parameters {};
     parameters.id = BT_ID_DEFAULT;
     parameters.options = BT_LE_ADV_OPT_CONN;
-    parameters.interval_min = BT_GAP_MS_TO_ADV_INTERVAL(kAdvertisingIntervalMs);
-    parameters.interval_max = BT_GAP_MS_TO_ADV_INTERVAL(kAdvertisingIntervalMs);
+    const auto interval_ms = fast ? kFastAdvertisingIntervalMs : kSlowAdvertisingIntervalMs;
+    parameters.interval_min = BT_GAP_MS_TO_ADV_INTERVAL(interval_ms);
+    parameters.interval_max = BT_GAP_MS_TO_ADV_INTERVAL(interval_ms);
 
     if (auto err = bt_le_adv_start(&parameters,
                                    advertising,
@@ -447,16 +483,24 @@ BleServerZephyr::StartAdvertising()
         err != 0)
     {
         printf("BLE: Advertising failed: %d\n", err);
-        return;
+        return false;
     }
 
     m_advertising = true;
-    printf("BLE: Advertising as '%s'\n", m_device_name.c_str());
+    if (fast)
+    {
+        m_fast_advertising_start = os::GetTimeStamp();
+    }
+    printf("BLE: Advertising as '%s', every %d ms\n", m_device_name.c_str(), interval_ms);
+
+    return true;
 }
 
 void
 BleServerZephyr::StopAdvertising()
 {
+    // Also a retry of the slow advertising
+    m_fast_advertising_start = std::nullopt;
     if (!m_advertising)
     {
         return;

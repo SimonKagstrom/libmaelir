@@ -22,6 +22,16 @@ BleConnection::OnStartup()
     m_poller = StartTimer(0ms, [this]() { return m_server.PollEvents(); });
 }
 
+void
+BleConnection::PollServer()
+{
+    // E.g., slower advertising after a while, also when this was a notification
+    if (auto next = m_server.PollEvents())
+    {
+        m_poller = StartTimer(*next, [this]() { return m_server.PollEvents(); });
+    }
+}
+
 std::optional<milliseconds>
 BleConnection::OnActivation()
 {
@@ -29,7 +39,7 @@ BleConnection::OnActivation()
         [this](auto enabled) { m_server.SetEnabled(enabled); });
 
     // For servers which notify. Polling servers are handled by the timer
-    m_server.PollEvents();
+    PollServer();
 
     return std::nullopt;
 }

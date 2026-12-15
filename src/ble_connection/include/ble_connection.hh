@@ -22,6 +22,9 @@ private:
     void OnStartup() final;
     std::optional<milliseconds> OnActivation() final;
 
+    // Handle the server events, and call it again when it asks to
+    void PollServer();
+
     hal::IBleServer& m_server;
     ApplicationState& m_state;
 

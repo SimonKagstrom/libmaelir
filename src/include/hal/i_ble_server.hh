@@ -59,8 +59,9 @@ public:
     /**
      * @brief Handle pending BLE events, i.e., call the callbacks, on the calling thread
      *
-     * @return when to call this again, or nullopt if the server instead notifies when there
-     * are events (which saves power by not waking up periodically)
+     * @return when to call this again: periodically if the server needs polling, or for
+     * something timed such as slower advertising. nullopt if nothing is due, for servers which
+     * notify when there are events (which saves power by not waking up periodically)
      */
     virtual std::optional<milliseconds> PollEvents() = 0;
 };
