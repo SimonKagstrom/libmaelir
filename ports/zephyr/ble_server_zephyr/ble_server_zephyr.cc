@@ -1,5 +1,6 @@
 #include "ble_server_zephyr.hh"
 
+#include "ble_link_counters.hh"
 #include "debug_assert.hh"
 
 #include <algorithm>
@@ -338,6 +339,7 @@ BleServerZephyr::OnConnected(bt_conn* conn, uint8_t err)
     }
 
     printf("BLE: Connected\n");
+    ble_link_counters::connects++;
     g_instance->PushEvent({.conn = bt_conn_ref(conn), .type = Event::Type::kConnected});
 }
 
@@ -345,6 +347,23 @@ void
 BleServerZephyr::OnDisconnected(bt_conn* conn, uint8_t reason)
 {
     printf("BLE: Disconnected: 0x%02x\n", reason);
+    switch (reason)
+    {
+    case BT_HCI_ERR_CONN_TIMEOUT:
+    case BT_HCI_ERR_LL_RESP_TIMEOUT:
+    case BT_HCI_ERR_CONN_FAIL_TO_ESTAB:
+        ble_link_counters::lost++;
+        break;
+    case BT_HCI_ERR_REMOTE_USER_TERM_CONN:
+    case BT_HCI_ERR_REMOTE_LOW_RESOURCES:
+    case BT_HCI_ERR_REMOTE_POWER_OFF:
+        ble_link_counters::dropped++;
+        break;
+    default:
+        ble_link_counters::other++;
+        ble_link_counters::last_other_reason = reason;
+        break;
+    }
     g_instance->PushEvent({.conn = conn, .type = Event::Type::kDisconnected});
 }
 
