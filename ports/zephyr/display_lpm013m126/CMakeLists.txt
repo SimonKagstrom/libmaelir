@@ -10,6 +10,6 @@ PUBLIC
 
 target_link_libraries(display_lpm013m126
 PUBLIC
-    etl::etl
     libmaelir_interface
+    rgb111_frame
 )

@@ -12,8 +12,15 @@ class IRowDisplay
 public:
     virtual ~IRowDisplay() = default;
 
-    // Later, a native 4-bit or 3-bit row-writer can be added
+    /** @brief Write full rows */
     virtual void WriteRgb565Rows(uint16_t y, uint16_t height, const uint16_t* rgb565) = 0;
+
+    /**
+     * @brief Write full rows in packed 3-bit color, 8 pixels in 3 bytes.
+     *
+     * Red, green and blue of each pixel, starting with the MSB of the first byte
+     */
+    virtual void WriteRgb111Rows(uint16_t y, uint16_t height, const uint8_t* rgb111) = 0;
 
     // Inspired by SDL2
     virtual void Flip() = 0;
