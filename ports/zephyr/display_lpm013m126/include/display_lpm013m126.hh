@@ -15,8 +15,8 @@
  * Instead of Zephyr's jdi,lpm013m126 driver, which bit-reverses the line address and sends no
  * trailing dummy bytes. Espruino's driver (lcd_memlcd.c) is the reference for the protocol.
  *
- * Written rows are kept in a packed frame (~12 KB), and only those which changed are sent, on
- * Flip().
+ * Written rows are kept in a packed frame (~12 KB), and those which were written or shifted are
+ * sent on Flip(). Shifted rows are not copied, only sent with their new addresses.
  *
  * Suspend() keeps the image, but lowers EXTCOMIN to the spec minimum (1 Hz) for a static display
  * with the backlight off. Resume() restores the devicetree rate.
@@ -42,8 +42,9 @@ public:
 
     void WriteRgb565Rows(uint16_t y, uint16_t height, const uint16_t* rgb565) final;
     void WriteRgb111Rows(uint16_t y, uint16_t height, const uint8_t* rgb111) final;
+    void ShiftRows(uint16_t y, uint16_t height, int16_t distance) final;
 
-    /// @brief Send the rows changed since the last Flip()
+    /// @brief Send the rows written or shifted since the last Flip()
     void Flip() final;
 
     void Suspend() final;
@@ -61,7 +62,11 @@ private:
     // fEXTCOMIN min, and the spec's power consumption condition (COM 0.5 Hz)
     static constexpr uint32_t kSuspendedPeriod = PWM_HZ(1);
 
+    using Frame = Rgb111Frame<kWidth, kHeight, kHeaderBytes>;
+
     void SetActive(bool active) final;
+    // In the row headers, after a shift
+    void SetRowAddresses();
     void SetExtcominPeriod(uint32_t period);
 
     const spi_dt_spec m_spi;
@@ -69,7 +74,7 @@ private:
     const pwm_dt_spec m_extcomin;
 
     // As sent to the display, header included. In RAM for the DMA, like the trailer
-    Rgb111Frame<kWidth, kHeight, kHeaderBytes> m_frame;
+    Frame m_frame;
     std::array<uint8_t, kTrailerBytes> m_trailer {};
     // A member, since it's ~700 bytes in the worst case
     std::array<spi_buf, kMaxSpiBuffers> m_spi_buffers;

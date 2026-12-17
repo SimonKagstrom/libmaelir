@@ -52,6 +52,7 @@ add_executable(unittest_libmaelir
     test_painter.cc
     test_power_lock.cc
     test_pwm_display_brightness.cc
+    test_rgb111_frame.cc
     test_job_pool_thread.cc
     test_listener_cookie.cc
     test_shared_ptr.cc
@@ -81,6 +82,7 @@ target_link_libraries(unittest_libmaelir
     painter
     post_office
     pwm_display_brightness
+    rgb111_frame
     timer_manager
     trompeloeil::trompeloeil
     unittest_messages

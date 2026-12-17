@@ -1,5 +1,7 @@
 #include "display_lpm013m126.hh"
 
+#include "debug_assert.hh"
+
 namespace
 {
 
@@ -22,11 +24,7 @@ DisplayLpm013m126::DisplayLpm013m126(const spi_dt_spec& spi,
 
     gpio_pin_configure_dt(&m_disp, GPIO_OUTPUT_INACTIVE);
 
-    for (auto line = 0u; line < kHeight; ++line)
-    {
-        // 1-based, MSB first (the bits above 8 are in the command byte, and 0 here)
-        m_frame.SetHeader(line, std::array {kCommandUpdate, static_cast<uint8_t>(line + 1)});
-    }
+    SetRowAddresses();
 
     // To black, like the frame. The command, then 10 dummy bits
     std::array<uint8_t, 2> all_clear {kCommandAllClear, 0};
@@ -47,7 +45,7 @@ DisplayLpm013m126::~DisplayLpm013m126()
 void
 DisplayLpm013m126::WriteRgb565Rows(uint16_t y, uint16_t height, const uint16_t* rgb565)
 {
-    __ASSERT_NO_MSG(y + height <= kHeight);
+    debug_assert(y + height <= kHeight);
 
     m_frame.WriteRgb565Rows(y, height, rgb565);
 }
@@ -55,21 +53,29 @@ DisplayLpm013m126::WriteRgb565Rows(uint16_t y, uint16_t height, const uint16_t* 
 void
 DisplayLpm013m126::WriteRgb111Rows(uint16_t y, uint16_t height, const uint8_t* rgb111)
 {
-    __ASSERT_NO_MSG(y + height <= kHeight);
+    debug_assert(y + height <= kHeight);
 
     m_frame.WriteRgb111Rows(y, height, rgb111);
 }
 
 void
+DisplayLpm013m126::ShiftRows(uint16_t y, uint16_t height, int16_t distance)
+{
+    debug_assert(y + height <= kHeight);
+    debug_assert(y + distance >= 0 && y + distance + height <= kHeight);
+
+    m_frame.ShiftRows(y, height, distance);
+    SetRowAddresses();
+}
+
+void
 DisplayLpm013m126::Flip()
 {
-    // A buffer (DMA chunk) per run of consecutive changed rows, all in a single transfer since
-    // each row has its own address
+    // A buffer (DMA chunk) per run of consecutive changed rows as stored, all in a single transfer
+    // since each row has its own address
     uint32_t count = 0;
 
-    m_frame.ForEachChangedRows([this, &count](auto y, auto height) {
-        const auto rows = m_frame.GetRows(y, height);
-
+    m_frame.ForEachChangedRows([this, &count](auto rows) {
         // Only read, but spi_buf is also used for reception
         m_spi_buffers[count++] = {.buf = const_cast<uint8_t*>(rows.data()), .len = rows.size()};
     });
@@ -103,6 +109,15 @@ void
 DisplayLpm013m126::SetActive(bool active)
 {
     gpio_pin_set_dt(&m_disp, active);
+}
+
+void
+DisplayLpm013m126::SetRowAddresses()
+{
+    m_frame.SetHeaders([](auto y) {
+        // 1-based, MSB first (the bits above 8 are in the command byte, and 0 here)
+        return Frame::Header {kCommandUpdate, static_cast<uint8_t>(y + 1)};
+    });
 }
 
 void

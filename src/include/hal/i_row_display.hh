@@ -22,6 +22,19 @@ public:
      */
     virtual void WriteRgb111Rows(uint16_t y, uint16_t height, const uint8_t* rgb111) = 0;
 
+    /**
+     * @brief Move rows, which is cheaper than redrawing them
+     *
+     * Afterwards, rows y + distance .. y + distance + height - 1 show what y .. y + height - 1
+     * did. The rows which these leave, between the old and new position, must be redrawn. The
+     * others are unchanged.
+     *
+     * @param y the first row to move
+     * @param height the number of rows
+     * @param distance down if positive, up if negative. The rows must stay within the display
+     */
+    virtual void ShiftRows(uint16_t y, uint16_t height, int16_t distance) = 0;
+
     // Inspired by SDL2
     virtual void Flip() = 0;
 
