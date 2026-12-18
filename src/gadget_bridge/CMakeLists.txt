@@ -1,7 +1,15 @@
 add_library(gadget_bridge EXCLUDE_FROM_ALL
     gadget_bridge.cc
+    gadget_bridge_calendar.cc
+    gadget_bridge_calls.cc
+    gadget_bridge_device.cc
+    gadget_bridge_navigation.cc
+    gadget_bridge_notifications.cc
+    gadget_bridge_parse.cc
     gadget_bridge_protocol.cc
+    gadget_bridge_sender.cc
     gadget_bridge_transport.cc
+    gadget_bridge_weather.cc
 )
 
 target_include_directories(gadget_bridge

@@ -39,12 +39,18 @@ generate_state_machine(lamp_state_machine_base lamp_state_machine.md)
 
 add_executable(unittest_libmaelir
     main.cc
+    gadget_bridge/test_gadget_bridge.cc
+    gadget_bridge/test_gadget_bridge_calendar.cc
+    gadget_bridge/test_gadget_bridge_calls.cc
+    gadget_bridge/test_gadget_bridge_device.cc
+    gadget_bridge/test_gadget_bridge_navigation.cc
+    gadget_bridge/test_gadget_bridge_notifications.cc
+    gadget_bridge/test_gadget_bridge_weather.cc
     test_ble_connection.cc
     test_brightness_controller.cc
     test_calendar.cc
     test_clock_handler.cc
     test_filesystem.cc
-    test_gadget_bridge.cc
     test_json_object.cc
     test_kx022.cc
     test_nmea_parser.cc
