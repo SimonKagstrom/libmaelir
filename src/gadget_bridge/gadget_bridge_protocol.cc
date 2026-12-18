@@ -1029,7 +1029,7 @@ GadgetBridgeProtocol::HandleCalendarEvent(const JsonObject& json)
         }
     }
 
-    m_calendar_updated = std::max(now, 1u);
+    m_calendar_updated = std::max<uint32_t>(now, 1);
     PublishCalendar();
 }
 
@@ -1055,7 +1055,7 @@ GadgetBridgeProtocol::HandleCalendarEventRemoval(const JsonObject& json)
             .begin(),
         m_calendar.end());
 
-    m_calendar_updated = std::max(m_state.Get<AS::clock>(), 1u);
+    m_calendar_updated = std::max<uint32_t>(m_state.Get<AS::clock>(), 1);
     PublishCalendar();
 }
 
