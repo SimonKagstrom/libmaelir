@@ -864,8 +864,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
             THEN("only the latest value is sent")
             {
                 CHECK(srv.notified[tx[0]] ==
-                      std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") + kWeatherRequest +
-                          kCalendarSyncRequest);
+                      std::string("{\"t\":\"status\",\"bat\":75,\"chg\":0}\r\n") + kWeatherRequest);
             }
         }
     }
@@ -878,7 +877,7 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
         THEN("the state of charge is sent, also when not yet known")
         {
             CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
-                                             kWeatherRequest + kCalendarSyncRequest);
+                                             kWeatherRequest);
         }
 
         srv.notified[tx[0]].clear();
@@ -1072,7 +1071,7 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
             {
                 CHECK(srv.notified[tx[0]] ==
                       std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest +
-                          kCalendarSyncRequest + "{\"t\":\"act\",\"stp\":15}\r\n");
+                          "{\"t\":\"act\",\"stp\":15}\r\n");
             }
 
             AND_WHEN("the phone reconnects")
@@ -1101,7 +1100,7 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
         THEN("no activity sample is sent")
         {
             CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
-                                             kWeatherRequest + kCalendarSyncRequest);
+                                             kWeatherRequest);
         }
     }
 }
@@ -2006,9 +2005,12 @@ TEST_CASE_FIXTURE(Fixture, "the calendar is synced with Gadgetbridge when events
     {
         state.Set<AS::bluetooth::connected>(true);
         DoRunLoop();
+        auto directly = srv.notified[tx[0]];
+        AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
 
-        THEN("a sync is requested, since nothing is stored after boot")
+        THEN("a sync is requested after a delay, since nothing is stored after boot")
         {
+            CHECK_FALSE(directly.contains("force_calendar_sync"));
             CHECK(srv.notified[tx[0]].ends_with(kCalendarSyncRequest));
         }
 
@@ -2016,10 +2018,24 @@ TEST_CASE_FIXTURE(Fixture, "the calendar is synced with Gadgetbridge when events
         {
             srv.notified[tx[0]].clear();
             reconnect();
+            AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
 
             THEN("no sync is requested again")
             {
                 CHECK_FALSE(srv.notified[tx[0]].contains("force_calendar_sync"));
+            }
+        }
+
+        AND_WHEN("Gadgetbridge asks for a sync")
+        {
+            inject(0);
+            srv.notified[tx[0]].clear();
+            srv.Inject(kRxCharacteristicUuid, "\x10GB({\"t\":\"force_calendar_sync_start\"})\n");
+            DoRunLoop();
+
+            THEN("the stored ids are sent, also when not needed")
+            {
+                CHECK(srv.notified[tx[0]] == sync_request(0, 1));
             }
         }
 
@@ -2076,6 +2092,7 @@ TEST_CASE_FIXTURE(Fixture, "the calendar is synced with Gadgetbridge when events
 
                 state.Set<AS::bluetooth::connected>(true);
                 DoRunLoop();
+                AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
 
                 THEN("the sync is requested on the next connect")
                 {
@@ -2092,11 +2109,32 @@ TEST_CASE_FIXTURE(Fixture, "the calendar is synced with Gadgetbridge when events
         inject(0);
         state.Set<AS::bluetooth::connected>(true);
         DoRunLoop();
+        AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
 
         THEN("they are listed in the sync request")
         {
             CHECK(
                 srv.notified[tx[0]].ends_with("{\"t\":\"force_calendar_sync\",\"ids\":[1,0]}\r\n"));
+        }
+    }
+
+    WHEN("the phone disconnects before the sync request")
+    {
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+        state.Set<AS::bluetooth::connected>(false);
+        DoRunLoop();
+        AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
+        auto while_disconnected = srv.notified[tx[0]];
+
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+        AdvanceTimeAndRunLoop(GadgetBridgeProtocol::kCalendarSyncDelay);
+
+        THEN("it's requested after the next connect")
+        {
+            CHECK_FALSE(while_disconnected.contains("force_calendar_sync"));
+            CHECK(srv.notified[tx[0]].ends_with(kCalendarSyncRequest));
         }
     }
 }

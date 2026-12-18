@@ -392,7 +392,13 @@ GadgetBridgeProtocol::Poll()
     if (just_connected)
     {
         RequestWeather();
-        RequestCalendarSync();
+        if (m_calendar_sync_needed)
+        {
+            m_calendar_sync_timer = m_timer_manager.StartTimer(kCalendarSyncDelay, [this]() {
+                RequestCalendarSync();
+                return std::nullopt;
+            });
+        }
         // Counted while disconnected
         if (m_unsent_steps > 0)
         {
@@ -736,6 +742,7 @@ GadgetBridgeProtocol::Send(std::string json)
 {
     // Like the Bangle.js (Espruino println), send one JSON object per line. Gadgetbridge
     // unconditionally strips the character before the \n, so \r\n is required.
+    printf("GB TX: %s\n", json.c_str());
     json += "\r\n";
     m_sender(json);
 }
@@ -790,6 +797,11 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
     else if (type == "calendar-")
     {
         HandleCalendarEventRemoval(*json);
+    }
+    else if (type == "force_calendar_sync_start")
+    {
+        // Sent by Gadgetbridge when the time is set
+        SendCalendarIds();
     }
     else if (type == "is_gps_active")
     {
@@ -1115,11 +1127,19 @@ GadgetBridgeProtocol::RequestCalendarSync()
     {
         return;
     }
+
+    SendCalendarIds();
+}
+
+void
+GadgetBridgeProtocol::SendCalendarIds()
+{
     m_calendar_sync_needed = false;
+    m_calendar_sync_timer = nullptr;
 
     /*
-     * With the ids stored here. Gadgetbridge then removes the ones it doesn't know with
-     * "calendar-", and sends the ones it has but which aren't listed:
+     * Gadgetbridge then removes the ones it doesn't know with "calendar-", and sends the ones
+     * it has but which aren't listed:
      *
      * {"t":"force_calendar_sync","ids":[2741,2742]}
      */

@@ -29,6 +29,10 @@ public:
     /// to see it pass the end then
     static constexpr milliseconds kCalendarEndMargin = 5s;
 
+    /// After connecting until the calendar sync request. Gadgetbridge only resends the events
+    /// once the device is initialized, so a request sent directly would be lost
+    static constexpr milliseconds kCalendarSyncDelay = 10s;
+
     GadgetBridgeProtocol(os::TimerManager& timer_manager,
                          ApplicationState& state,
                          PostOffice<MSG::AllMessages>& post_office,
@@ -107,6 +111,8 @@ private:
     void PublishCalendar();
     // Ask Gadgetbridge to send the missing events, if needed, connected and there's room
     void RequestCalendarSync();
+    // Send the stored ids, so that Gadgetbridge removes the unknown ones and sends the missing
+    void SendCalendarIds();
     void RequestWeather();
     void SendStatus(uint8_t soc, bool charging);
     void SendCallControl(std::string_view command);
@@ -145,4 +151,5 @@ private:
     os::TimerHandle m_navigation_active_timer;
     os::TimerHandle m_call_timeout;
     os::TimerHandle m_calendar_timer;
+    os::TimerHandle m_calendar_sync_timer;
 };
