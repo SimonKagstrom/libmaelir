@@ -260,6 +260,21 @@ TEST_CASE("shifted rows keep their contents, and are sent to their new place")
 
     CheckTags(ScreenTags(frame), expected);
     CHECK(ChangedRows(frame) == moved);
+
+    AND_THEN("the pixels of a row are read by its place on screen")
+    {
+        std::vector<int> tags(kHeight);
+
+        for (auto y = 0; y < kHeight; ++y)
+        {
+            const auto pixels = frame.GetRowPixels(y);
+
+            tags[y] = std::ranges::all_of(pixels, [&](auto p) { return p == pixels[0]; })
+                          ? pixels[0]
+                          : kUndefined;
+        }
+        CheckTags(tags, expected);
+    }
 }
 
 TEST_CASE("shifting nothing doesn't change the frame")

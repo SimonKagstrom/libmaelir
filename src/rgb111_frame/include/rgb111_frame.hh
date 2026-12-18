@@ -156,6 +156,14 @@ public:
         return (bits >> (21 - x % 8 * 3)) & 0b111;
     }
 
+    /** @return the pixels of a row on screen, packed as for WriteRgb111Rows() */
+    std::span<const uint8_t, kPixelBytes> GetRowPixels(uint32_t y) const
+    {
+        debug_assert(y < Height);
+
+        return std::span<const uint8_t, kPixelBytes>(RowData(y) + HeaderBytes, kPixelBytes);
+    }
+
     /** @return all rows with their headers, in the order they are stored in */
     std::span<const uint8_t, Height * kRowBytes> GetData() const
     {
