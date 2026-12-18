@@ -91,12 +91,6 @@ protected:
         return m_timer_manager.StartTimer(0ms, deferred_job);
     }
 
-    // TODO: Deprecated, use GetNotifier instead
-    auto& GetSemaphore()
-    {
-        return m_semaphore;
-    }
-
     auto& GetNotifier()
     {
         return m_semaphore;
