@@ -50,14 +50,3 @@ threads need `CONFIG_DYNAMIC_THREAD_ALLOC` and a kernel heap, and C++ `CONFIG_ST
 `CONFIG_REQUIRES_FULL_LIBCPP`.
 
 `ThreadCore` is a hint, which can be ignored on single-core platforms.
-
-## BLE and Gadgetbridge
-`BleConnection` and `GadgetBridge` are pooled threads, which run on a job pool of their own, with
-`BleConnection` attached first. The application provides the `hal::IBleServer` implementation,
-and for `GadgetBridge`:
-
-* `libmaelir_gadget_bridge_application_state` as a base of its application state (after
-  `libmaelir_application_state`)
-* `MSG::GadgetBridgeMessages` in its `MSG::AllMessages`
-
-The libmaelir unittests use these, so applications building them need them as well.
