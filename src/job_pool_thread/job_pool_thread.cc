@@ -41,11 +41,7 @@ JobPoolThread::OnActivation()
         {
             m_ready_threads.push_back(thread);
         }
-        else
-        {
-            // This should be very unlikely
-            printf("Thread %u has been removed (?), not making ready\n", (unsigned)index);
-        }
+        // Otherwise removed (thread exit), that's ok
 
         m_ready_mask &= ~(1u << index);
     }
