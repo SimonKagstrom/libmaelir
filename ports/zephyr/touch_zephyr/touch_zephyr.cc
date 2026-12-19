@@ -13,6 +13,9 @@ INPUT_CALLBACK_DEFINE_NAMED(nullptr, TouchZephyr::OnInputEvent, nullptr, touch_z
 namespace
 {
 
+// CST8xx: non-zero stays out of the low-power scan
+constexpr uint8_t kDisAutoSleep = 0xfe;
+
 std::atomic<TouchZephyr*> g_instance {nullptr};
 
 /*
@@ -32,8 +35,9 @@ ToDisplay(int32_t value, int32_t size)
 
 } // namespace
 
-TouchZephyr::TouchZephyr(const device* touch, const gpio_dt_spec& irq)
+TouchZephyr::TouchZephyr(const device* touch, const i2c_dt_spec& i2c, const gpio_dt_spec& irq)
     : m_device(touch)
+    , m_i2c(i2c)
     , m_irq(irq)
 {
     __ASSERT(device_is_ready(touch), "Touch controller not ready");
@@ -41,6 +45,9 @@ TouchZephyr::TouchZephyr(const device* touch, const gpio_dt_spec& irq)
 
     [[maybe_unused]] auto previous = g_instance.exchange(this);
     __ASSERT(previous == nullptr, "Only one TouchZephyr at a time");
+
+    // The low-power scan. Already done at boot with CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE
+    RunPmAction(PM_DEVICE_ACTION_SUSPEND);
 }
 
 TouchZephyr::~TouchZephyr()
@@ -86,16 +93,16 @@ TouchZephyr::Suspend()
     // Masked first, since the driver resets the controller on each action
     gpio_pin_interrupt_configure_dt(&m_irq, GPIO_INT_DISABLE);
 
-    // SUSPEND alone is the controller's low-power scan, which still interrupts on touch
-    RunPmAction(PM_DEVICE_ACTION_SUSPEND);
+    // Already in the PM suspended state, which is the low-power scan
     RunPmAction(PM_DEVICE_ACTION_TURN_OFF);
 }
 
 void
 TouchZephyr::Resume()
 {
+    // To the low-power scan. RESUME would reset it to the controller's defaults
     RunPmAction(PM_DEVICE_ACTION_TURN_ON);
-    RunPmAction(PM_DEVICE_ACTION_RESUME);
+    m_low_power_mode = true;
 
     // Drop what was left from before, e.g., a press without its release
     Sample sample;
@@ -105,6 +112,34 @@ TouchZephyr::Resume()
     m_was_pressed = false;
 
     gpio_pin_interrupt_configure_dt(&m_irq, GPIO_INT_EDGE_TO_ACTIVE);
+}
+
+void
+TouchZephyr::SetLowPowerMode(bool enabled)
+{
+    if (enabled == m_low_power_mode)
+    {
+        return;
+    }
+
+    auto rv = i2c_reg_write_byte_dt(&m_i2c, kDisAutoSleep, enabled ? 0 : 1);
+    if (rv < 0)
+    {
+        // Expected if it's asleep, where it doesn't respond
+        printf("Touch: low-power mode %s failed: %d\n", enabled ? "on" : "off", rv);
+
+        if (!enabled)
+        {
+            // Retried on the next call
+            return;
+        }
+
+        // Don't leave it at full rate. This resets it, and applies the low-power scan
+        RunPmAction(PM_DEVICE_ACTION_RESUME);
+        RunPmAction(PM_DEVICE_ACTION_SUSPEND);
+    }
+
+    m_low_power_mode = enabled;
 }
 
 void

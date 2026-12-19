@@ -12,6 +12,18 @@ public:
 
     virtual void Suspend() = 0;
     virtual void Resume() = 0;
+
+    /**
+     * @brief Hint that the device may save power while resumed, with reduced performance
+     *
+     * Best effort, and ignored by devices without such a mode. Can be repeated.
+     *
+     * @param enabled true to allow the low-power mode, false for full performance
+     */
+    virtual void SetLowPowerMode([[maybe_unused]] bool enabled)
+    {
+        // NOP
+    }
 };
 
 /**
