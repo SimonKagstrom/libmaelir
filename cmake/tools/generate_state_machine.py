@@ -30,6 +30,7 @@ RESERVED_NAMES = {
     "Next",
     "Transition",
     "CustomData",
+    "DerivedClass",
     "StayTag",
     "Evaluate",
     "Enter",
@@ -38,6 +39,10 @@ RESERVED_NAMES = {
     "RunStateMachine",
     "CurrentState",
     "StateName",
+    "Self",
+    "CallEvaluate",
+    "CallEnter",
+    "CallExit",
 }
 
 IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"

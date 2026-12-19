@@ -7,7 +7,7 @@
 #include <optional>
 #include <string_view>
 
-class NmeaParser : public NmeaParserStateMachineBase<>
+class NmeaParser : public NmeaParserStateMachineBase<NmeaParser>
 {
 public:
     // Return the data from all valid GGA, RMC and VTG sentences completed by this call, where
@@ -19,20 +19,22 @@ public:
     static constexpr auto kMinimumYear = 2025;
 
 private:
-    // NmeaParserStateMachineBase, see nmea_parser_state_machine.md
-    WaitForDollar::Next Evaluate(WaitForDollar&) final;
-    Sentence::Next Evaluate(Sentence&) final;
-    Checksum0::Next Evaluate(Checksum0&) final;
-    Checksum1::Next Evaluate(Checksum1&) final;
-    EndOfLine::Next Evaluate(EndOfLine&) final;
-    Complete::Next Evaluate(Complete&) final;
+    friend NmeaParserStateMachineBase;
 
-    void Exit(WaitForDollar&) final;
-    void Exit(Sentence&) final;
-    void Exit(Checksum0&) final;
-    void Exit(Checksum1&) final;
-    void Exit(EndOfLine&) final;
-    void Enter(Complete&) final;
+    // NmeaParserStateMachineBase, see nmea_parser_state_machine.md
+    WaitForDollar::Next Evaluate(WaitForDollar&);
+    Sentence::Next Evaluate(Sentence&);
+    Checksum0::Next Evaluate(Checksum0&);
+    Checksum1::Next Evaluate(Checksum1&);
+    EndOfLine::Next Evaluate(EndOfLine&);
+    Complete::Next Evaluate(Complete&);
+
+    void Exit(WaitForDollar&);
+    void Exit(Sentence&);
+    void Exit(Checksum0&);
+    void Exit(Checksum1&);
+    void Exit(EndOfLine&);
+    void Enter(Complete&);
 
     // The next character, without consuming it
     std::optional<char> PeekChar() const;

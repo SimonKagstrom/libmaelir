@@ -17,6 +17,7 @@
 #include "timer_manager.hh"
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -138,7 +139,48 @@ struct {{ class_name }}Data
     {%- endfor %}
 };
 
-template <typename CustomData = {{ class_name }}Data>
+namespace {{ class_name }}Detail
+{
+// Checked outside the base class, which is a friend of the derived class
+template <typename DerivedClass, typename State, typename = void>
+struct PubliclyEvaluable : std::false_type
+{
+};
+
+template <typename DerivedClass, typename State>
+struct PubliclyEvaluable<
+    DerivedClass,
+    State,
+    std::void_t<decltype(std::declval<DerivedClass&>().Evaluate(std::declval<State&>()))>>
+    : std::true_type
+{
+};
+} // namespace {{ class_name }}Detail
+
+/**
+ * @brief The state machine, which calls the derived class directly (CRTP), without virtual
+ * functions:
+ *
+ *   class MyClass : public {{ class_name }}Base<MyClass>
+ *   {
+ *   private:
+ *       friend {{ class_name }}Base;
+ *
+ *       // Mandatory for each state, return kStay to remain in the state
+ *       {{ states[0].name }}::Next Evaluate({{ states[0].name }}&);
+ *
+ *       // Optional for each state
+ *       void Enter({{ states[0].name }}&);
+ *       void Exit({{ states[0].name }}&);
+ *
+ *       // Optional, e.g., for logging. Also called for the transition from kGeneratedInitial
+ *       void OnTransition(State from, State to);
+ *   };
+ *
+ * The optional functions are called only if they exist, so a mistyped name or signature is
+ * silently ignored. Take the state by reference.
+ */
+template <typename DerivedClass, typename CustomData = {{ class_name }}Data>
 class {{ class_name }}Base : public {{ class_name }}Types
 {
 public:
@@ -147,8 +189,6 @@ public:
 {% for state in states %}
     using {{ state.name }} = typename CustomData::{{ state.name }};
 {%- endfor %}
-
-    virtual ~{{ class_name }}Base() = default;
 
     State CurrentState() const
     {
@@ -163,41 +203,24 @@ protected:
         for (auto i = 0; i < kMaxTransitionsPerRun; ++i)
         {
             auto next = std::visit(
-                [this](auto& state) { return this->Evaluate(state).Target(); }, m_state);
+                [this](auto& state) { return this->CallEvaluate(state).Target(); }, m_state);
             if (!next)
             {
                 return;
             }
 
             auto from = CurrentState();
-            std::visit([this](auto& state) { this->Exit(state); }, m_state);
+            std::visit([this](auto& state) { this->CallExit(state); }, m_state);
             // Destroys the old state data, and constructs the new
             EmplaceState(*next, std::make_index_sequence<std::variant_size_v<StateVariant>> {});
-            OnTransition(from, *next);
-            std::visit([this](auto& state) { this->Enter(state); }, m_state);
+            if constexpr (requires { Self().OnTransition(from, *next); })
+            {
+                Self().OnTransition(from, *next);
+            }
+            std::visit([this](auto& state) { this->CallEnter(state); }, m_state);
         }
 
         debug_assert(false && "The state machine doesn't settle");
-    }
-
-    // Mandatory, return kStay to remain in the state
-    {%- for state in states %}
-    virtual typename {{ state.name }}::Next Evaluate({{ state.name }}&) = 0;
-    {%- endfor %}
-
-    // Optional
-    {%- for state in states %}
-    virtual void Enter({{ state.name }}&)
-    {
-    }
-    virtual void Exit({{ state.name }}&)
-    {
-    }
-    {%- endfor %}
-
-    // Optional, e.g., for logging. Also called for the transition from kGeneratedInitial
-    virtual void OnTransition(State /* from */, State /* to */)
-    {
     }
 
 private:
@@ -205,17 +228,52 @@ private:
     {
     };
 
+    DerivedClass& Self()
+    {
+        return static_cast<DerivedClass&>(*this);
+    }
+
     // [*] -> {{ initial_state }}
     // The synthetic initial state is handled here, and can't be overridden
-    Transition<State::k{{ initial_state }}> Evaluate(GeneratedInitial&)
+    Transition<State::k{{ initial_state }}> CallEvaluate(GeneratedInitial&)
     {
         return State::k{{ initial_state }};
     }
-    void Enter(GeneratedInitial&)
+    void CallEnter(GeneratedInitial&)
     {
     }
-    void Exit(GeneratedInitial&)
+    void CallExit(GeneratedInitial&)
     {
+    }
+
+    template <typename S>
+    typename S::Next CallEvaluate(S& state)
+    {
+        static_assert(!{{ class_name }}Detail::PubliclyEvaluable<DerivedClass, S>::value,
+                      "Evaluate() should be private, with the base class as a friend");
+        static_assert(requires {
+            { Self().Evaluate(state) } -> std::same_as<typename S::Next>;
+        }, "Evaluate() must be implemented for each state, and return <state>::Next");
+
+        return Self().Evaluate(state);
+    }
+
+    template <typename S>
+    void CallEnter(S& state)
+    {
+        if constexpr (requires { Self().Enter(state); })
+        {
+            Self().Enter(state);
+        }
+    }
+
+    template <typename S>
+    void CallExit(S& state)
+    {
+        if constexpr (requires { Self().Exit(state); })
+        {
+            Self().Exit(state);
+        }
     }
 
     // Same order as State
