@@ -7,13 +7,17 @@
 namespace
 {
 
+constexpr uint8_t kTscp = 0x10;
 constexpr uint8_t kCntl1 = 0x18;
+constexpr uint8_t kCntl2 = 0x19;
 constexpr uint8_t kCntl3 = 0x1a;
 constexpr uint8_t kOdcntl = 0x1b;
 constexpr uint8_t kInc1 = 0x1c;
 constexpr uint8_t kInc4 = 0x1f;
+constexpr uint8_t kTiltTimer = 0x22;
 constexpr uint8_t kWufc = 0x23;
 constexpr uint8_t kAth = 0x30;
+constexpr uint8_t kTiltAngleLl = 0x32;
 constexpr uint8_t kBufCntl1 = 0x3a;
 constexpr uint8_t kBufCntl2 = 0x3b;
 
@@ -71,6 +75,7 @@ public:
         : m_int1(int1)
     {
         registers[0x0f] = 0x14;
+        registers[kTscp] = 0x20;
         registers[kCntl3] = 0x98;
         registers[kInc1] = 0x10;
         registers[kAth] = 0x08;
@@ -171,6 +176,18 @@ public:
         UpdateInterrupt();
     }
 
+    // One of the position bits (TSCP). Latched if it's a change, to one which interrupts
+    void SetPosition(uint8_t position)
+    {
+        REQUIRE(Operating());
+        if ((registers[kCntl1] & 0x01) && position != registers[kTscp])
+        {
+            registers[kTscp] = position;
+            m_tilt_latched |= (registers[kCntl2] & position) != 0;
+        }
+        UpdateInterrupt();
+    }
+
     bool Operating() const
     {
         return registers[kCntl1] & 0x80;
@@ -217,10 +234,12 @@ private:
         switch (reg)
         {
         case 0x13:
-            value = (Watermark() ? 0x20 : 0) | (m_motion_latched ? 0x02 : 0);
+            value = (Watermark() ? 0x20 : 0) | (m_motion_latched ? 0x02 : 0) |
+                    (m_tilt_latched ? 0x01 : 0);
             break;
         case 0x17:
             m_motion_latched = false;
+            m_tilt_latched = false;
             break;
         case 0x3c:
             value = fifo.size() * 3;
@@ -250,8 +269,10 @@ private:
     void UpdateInterrupt()
     {
         auto routing = registers[kInc4];
-        auto active = Operating() && (registers[kInc1] & 0x20) &&
-                      (((routing & 0x20) && Watermark()) || ((routing & 0x02) && m_motion_latched));
+        auto active =
+            Operating() && (registers[kInc1] & 0x20) &&
+            (((routing & 0x20) && Watermark()) || ((routing & 0x02) && m_motion_latched) ||
+             ((routing & 0x01) && m_tilt_latched));
 
         m_int1.SetState(active);
     }
@@ -263,12 +284,14 @@ private:
     unsigned m_fifo_byte {0};
     bool m_failed {false};
     bool m_motion_latched {false};
+    bool m_tilt_latched {false};
 };
 
 struct CollectedEvents
 {
     std::vector<hal::IAccelerometer::Sample> samples;
     unsigned motion {0};
+    unsigned turned_face_up {0};
     bool failed {false};
 };
 
@@ -293,6 +316,7 @@ public:
 
             out.samples.insert(out.samples.end(), events.samples.begin(), events.samples.end());
             out.motion += events.motion;
+            out.turned_face_up += events.turned_face_up;
             out.failed |= events.failed;
 
             if (!kx022.HasResult())
@@ -575,15 +599,14 @@ SCENARIO_METHOD(Fixture, "motion is reported")
             kx022.AddSamples(5, 0, 0, 64);
             kx022.DetectMotion();
 
-            THEN("motion is reported without samples, which can then be requested")
+            THEN("motion is reported, with the samples so far")
             {
                 auto events = Run();
 
                 CHECK(events.motion == 1);
-                CHECK(events.samples.empty());
-
-                accelerometer.RequestSamples();
-                CHECK(Run().samples.size() == 5);
+                CHECK(events.samples.size() == 5);
+                CHECK(kx022.fifo.empty());
+                CHECK_FALSE(int1.state);
             }
         }
 
@@ -611,6 +634,107 @@ SCENARIO_METHOD(Fixture, "motion is reported")
         {
             CHECK(kx022.registers[kCntl1] == 0x80);
             CHECK(kx022.registers[kInc4] == 0x20);
+        }
+    }
+}
+
+SCENARIO_METHOD(Fixture, "turning to face up is reported")
+{
+    constexpr uint8_t kLeft = 0x20;
+    constexpr uint8_t kFaceDown = 0x02;
+    constexpr uint8_t kFaceUp = 0x01;
+
+    GIVEN("streaming with face-up detection")
+    {
+        // 45 degrees
+        accelerometer.Stream(
+            Rate::k12_5Hz, 20, hal::IAccelerometer::FaceUp {.duration = 300ms, .max_tilt_mg = 707});
+        Run();
+
+        THEN("the tilt detection is set up, for face-up only")
+        {
+            CHECK(kx022.registers[kCntl1] == 0x81);
+            CHECK(kx022.registers[kCntl2] == 0x01);
+            // Watermark and tilt
+            CHECK(kx022.registers[kInc4] == 0x21);
+            // 300 ms at 12.5 Hz, and sin(45) at 32 counts/g
+            CHECK(kx022.registers[kTiltTimer] == 4);
+            CHECK(kx022.registers[kTiltAngleLl] == 23);
+        }
+
+        WHEN("it's turned to face up")
+        {
+            kx022.AddSamples(5, 0, 0, 64);
+            kx022.SetPosition(kFaceUp);
+
+            THEN("it's reported once, with the samples so far, and the interrupt released")
+            {
+                CHECK(int1.state);
+
+                auto events = Run();
+                CHECK(events.turned_face_up == 1);
+                CHECK(events.motion == 0);
+                CHECK(events.samples.size() == 5);
+                CHECK_FALSE(int1.state);
+            }
+
+            AND_WHEN("it stays that way until the watermark")
+            {
+                Run();
+                kx022.AddSamples(20, 0, 0, 64);
+
+                THEN("only the samples are reported")
+                {
+                    auto events = Run();
+
+                    CHECK(events.turned_face_up == 0);
+                    CHECK(events.samples.size() == 20);
+                }
+            }
+
+            AND_WHEN("it's turned away and back")
+            {
+                Run();
+                kx022.SetPosition(kLeft);
+                CHECK_FALSE(int1.state);
+                kx022.SetPosition(kFaceUp);
+
+                THEN("it's reported again")
+                {
+                    CHECK(Run().turned_face_up == 1);
+                }
+            }
+
+            AND_WHEN("it's turned away before the status is read")
+            {
+                kx022.SetPosition(kFaceDown);
+
+                THEN("it's not reported")
+                {
+                    CHECK(Run().turned_face_up == 0);
+                }
+            }
+        }
+
+        WHEN("it's turned to another position")
+        {
+            kx022.SetPosition(kFaceDown);
+
+            THEN("there's no interrupt")
+            {
+                CHECK_FALSE(int1.state);
+            }
+        }
+
+        WHEN("only motion detection is configured after it")
+        {
+            WakeOnMotion(Rate::k3_125Hz);
+
+            THEN("the tilt detection is off")
+            {
+                CHECK(kx022.registers[kCntl1] == 0x82);
+                CHECK(kx022.registers[kInc4] == 0x02);
+            }
         }
     }
 }

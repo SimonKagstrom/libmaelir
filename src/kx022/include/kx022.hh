@@ -54,11 +54,14 @@ private:
     struct Settings
     {
         uint8_t cntl1;
+        uint8_t cntl2;
         uint8_t cntl3;
         uint8_t odcntl;
         uint8_t inc4;
+        uint8_t tilt_timer;
         uint8_t wufc;
         uint8_t ath;
+        uint8_t tilt_angle_ll;
         uint8_t buf_cntl1;
         uint8_t buf_cntl2;
     };
@@ -89,7 +92,7 @@ private:
     std::optional<Settings> m_pending_settings;
     std::array<Sample, kFifoSamples> m_samples;
     // Register, value
-    std::array<std::pair<uint8_t, uint8_t>, 12> m_writes;
+    std::array<std::pair<uint8_t, uint8_t>, 15> m_writes;
 
     const uint8_t m_address;
     Step m_step {Step::kIdle};
@@ -97,5 +100,7 @@ private:
     bool m_identified {false};
     // A mode other than Off() has been applied
     bool m_active {false};
+    // The applied mode uses the FIFO
+    bool m_streaming {false};
     bool m_samples_requested {false};
 };

@@ -5,13 +5,14 @@
 #include "../time.hh"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace hal
 {
 
 /**
- * @brief A 3-axis accelerometer with a sample FIFO and motion detection
+ * @brief A 3-axis accelerometer with a sample FIFO, and motion and face-up detection
  *
  * Asynchronous, and used from one thread: requests are carried out over the bus in the
  * background, and the attached notifier tells the thread when to call Process().
@@ -40,6 +41,15 @@ public:
         k100Hz,
     };
 
+    /// When the device counts as facing up, i.e., with the sensor's Z axis upwards
+    struct FaceUp
+    {
+        /// How long it must face up before it's reported
+        milliseconds duration;
+        /// The highest acceleration in the XY plane, 1000 * sin(tilt from horizontal)
+        uint16_t max_tilt_mg;
+    };
+
     /// The outcome of Process()
     struct Events
     {
@@ -47,6 +57,8 @@ public:
         std::span<const Sample> samples;
         /// Motion was detected
         bool motion {false};
+        /// The device was turned to face up. Not repeated while it stays that way
+        bool turned_face_up {false};
         /// The device didn't respond, or isn't the expected one. Select a mode again to retry
         bool failed {false};
     };
@@ -92,12 +104,16 @@ public:
     /**
      * @brief Collect samples into the FIFO, reported at the watermark
      *
+     * Also reported earlier, if something else is detected.
+     *
      * @param rate the sample rate
      * @param watermark the samples collected before they are reported. Limited by the FIFO size
+     * @param face_up detect when the device is turned to face up, if set
      */
-    void Stream(Rate rate, uint8_t watermark)
+    void Stream(Rate rate, uint8_t watermark, std::optional<FaceUp> face_up = std::nullopt)
     {
-        Configure({.rate = rate, .mode = Mode::kStreaming, .watermark = watermark});
+        Configure(
+            {.face_up = face_up, .rate = rate, .mode = Mode::kStreaming, .watermark = watermark});
     }
 
     /**
@@ -142,6 +158,8 @@ protected:
 
     struct Configuration
     {
+        /// kStreaming only
+        std::optional<FaceUp> face_up {std::nullopt};
         milliseconds motion_duration {0};
         /// 0 for no motion detection
         uint16_t motion_threshold_mg {0};
