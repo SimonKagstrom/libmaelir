@@ -50,6 +50,7 @@ add_executable(unittest_libmaelir
     test_brightness_controller.cc
     test_calendar.cc
     test_clock_handler.cc
+    test_distance_string.cc
     test_filesystem.cc
     test_json_object.cc
     test_kx022.cc
