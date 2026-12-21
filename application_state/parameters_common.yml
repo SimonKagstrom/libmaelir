@@ -4,8 +4,12 @@ cpp_includes:
   - "gps_data.hh"
 
 parameters:
-  wifi_connected:
-    type: bool
+  wifi:
+    enabled:
+      type: bool
+
+    connected:
+      type: bool
 
   bluetooth:
     enabled:
