@@ -46,12 +46,15 @@ add_executable(unittest_libmaelir
     gadget_bridge/test_gadget_bridge_navigation.cc
     gadget_bridge/test_gadget_bridge_notifications.cc
     gadget_bridge/test_gadget_bridge_weather.cc
+    test_active_time_recorder.cc
     test_ble_connection.cc
     test_brightness_controller.cc
     test_calendar.cc
     test_clock_handler.cc
     test_distance_string.cc
     test_filesystem.cc
+    test_hourly_histogram.cc
+    test_hourly_histogram_enabler.cc
     test_json_object.cc
     test_kx022.cc
     test_nmea_parser.cc
@@ -67,8 +70,6 @@ add_executable(unittest_libmaelir
     test_time_string.cc
     test_timer_manager.cc
     test_post_office.cc
-    test_wakeup_histogram.cc
-    test_wakeup_histogram_enabler.cc
 )
 
 target_link_libraries(unittest_libmaelir
@@ -78,6 +79,8 @@ target_link_libraries(unittest_libmaelir
     clock_handler
     doctest::doctest
     gadget_bridge
+    hourly_histogram
+    hourly_histogram_threads
     job_pool_thread
     json_object
     kx022
@@ -93,8 +96,6 @@ target_link_libraries(unittest_libmaelir
     timer_manager
     trompeloeil::trompeloeil
     unittest_messages
-    wakeup_histogram
-    wakeup_histogram_enabler
 )
 add_test(NAME unittest_libmaelir COMMAND unittest_libmaelir)
 

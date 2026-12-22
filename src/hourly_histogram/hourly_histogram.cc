@@ -1,4 +1,4 @@
-#include "wakeup_histogram.hh"
+#include "hourly_histogram.hh"
 
 #include "time.hh"
 
@@ -16,7 +16,7 @@ UptimeSeconds()
 } // namespace
 
 void
-WakeupHistogram::Enable(uint32_t local_seconds)
+HourlyHistogram::Enable(uint32_t local_seconds)
 {
     m_offset = local_seconds - UptimeSeconds();
     m_start_hour = local_seconds / kSecondsPerHour + 1;
@@ -25,8 +25,8 @@ WakeupHistogram::Enable(uint32_t local_seconds)
     m_complete = false;
 }
 
-hal::IWakeupHistogram::Day
-WakeupHistogram::Read() const
+IHourlyHistogram::Day
+HourlyHistogram::Read() const
 {
     if (m_complete)
     {
@@ -37,7 +37,7 @@ WakeupHistogram::Read() const
 }
 
 void
-WakeupHistogram::Record()
+HourlyHistogram::Add(uint32_t count)
 {
     if (m_start_hour == 0)
     {
@@ -58,18 +58,18 @@ WakeupHistogram::Record()
         m_days[m_collecting] = {};
         if (passed >= 2 * kHours)
         {
-            // A whole day without wakeups followed, so that's the last complete one
+            // A whole day without additions followed, so that's the last complete one
             m_days[m_collecting ^ 1] = {};
         }
         m_start_hour += passed / kHours * kHours;
         m_complete = true;
     }
 
-    m_days[m_collecting][hour % kHours]++;
+    m_days[m_collecting][hour % kHours] += count;
 }
 
 uint32_t
-WakeupHistogram::LocalHour() const
+HourlyHistogram::LocalHour() const
 {
     // Wraps like the offset, so the sum is right
     return (UptimeSeconds() + m_offset) / kSecondsPerHour;

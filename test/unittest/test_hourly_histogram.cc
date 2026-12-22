@@ -1,6 +1,6 @@
+#include "hourly_histogram.hh"
 #include "mock_time.hh"
 #include "test.hh"
-#include "wakeup_histogram.hh"
 
 #include <numeric>
 
@@ -19,11 +19,12 @@ LocalTime(uint32_t hour, uint32_t minute = 0, uint32_t second = 0)
 class Fixture : public TimeFixture
 {
 public:
+    // One at a time, like the wakeups
     void Wake(uint32_t count = 1)
     {
         for (auto i = 0u; i < count; i++)
         {
-            histogram.Record();
+            histogram.Add();
         }
     }
 
@@ -31,15 +32,15 @@ public:
     {
         const auto day = histogram.Read();
 
-        return std::accumulate(day.wakeups.begin(), day.wakeups.end(), 0u);
+        return std::accumulate(day.counts.begin(), day.counts.end(), 0u);
     }
 
-    WakeupHistogram histogram;
+    HourlyHistogram histogram;
 };
 
 } // namespace
 
-TEST_SUITE_BEGIN("wakeup_histogram");
+TEST_SUITE_BEGIN("hourly_histogram");
 
 TEST_CASE_FIXTURE(Fixture, "nothing is recorded before it's enabled")
 {
@@ -80,8 +81,8 @@ TEST_CASE_FIXTURE(Fixture, "the wakeups are counted per local hour, from the nex
         {
             const auto day = histogram.Read();
 
-            CHECK(day.wakeups[14] == 5);
-            CHECK(day.wakeups[15] == 1);
+            CHECK(day.counts[14] == 5);
+            CHECK(day.counts[15] == 1);
             CHECK(Total() == 6);
             CHECK_FALSE(day.complete);
         }
@@ -94,9 +95,9 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
     AdvanceTime(30min);
 
     // Hour h of the day gets h + 1 wakeups, i.e., 14:00 gets 15 and 13:00 (the last) 14
-    for (auto i = 0u; i < hal::IWakeupHistogram::kHours; i++)
+    for (auto i = 0u; i < IHourlyHistogram::kHours; i++)
     {
-        const auto hour = (14 + i) % hal::IWakeupHistogram::kHours;
+        const auto hour = (14 + i) % IHourlyHistogram::kHours;
 
         Wake(hour + 1);
         AdvanceTime(1h);
@@ -107,8 +108,8 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
         const auto day = histogram.Read();
 
         CHECK_FALSE(day.complete);
-        CHECK(day.wakeups[14] == 15);
-        CHECK(day.wakeups[13] == 14);
+        CHECK(day.counts[14] == 15);
+        CHECK(day.counts[13] == 14);
     }
 
     WHEN("it wakes up the next day")
@@ -120,9 +121,9 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
             const auto day = histogram.Read();
 
             CHECK(day.complete);
-            for (auto hour = 0u; hour < hal::IWakeupHistogram::kHours; hour++)
+            for (auto hour = 0u; hour < IHourlyHistogram::kHours; hour++)
             {
-                CHECK(day.wakeups[hour] == hour + 1);
+                CHECK(day.counts[hour] == hour + 1);
             }
         }
 
@@ -136,7 +137,7 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
                 const auto day = histogram.Read();
 
                 CHECK(day.complete);
-                CHECK(day.wakeups[14] == 1);
+                CHECK(day.counts[14] == 1);
                 CHECK(Total() == 1);
             }
         }
@@ -162,7 +163,7 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
 
             THEN("it's read, with the wakeup at 20:00")
             {
-                CHECK(histogram.Read().wakeups[20] == 1);
+                CHECK(histogram.Read().counts[20] == 1);
                 CHECK(Total() == 1);
             }
         }
@@ -188,7 +189,7 @@ TEST_CASE_FIXTURE(Fixture, "a complete day is read while the next is collected")
 
             THEN("it's read")
             {
-                CHECK(histogram.Read().wakeups[20] == 1);
+                CHECK(histogram.Read().counts[20] == 1);
                 CHECK(Total() == 1);
             }
         }
@@ -213,7 +214,24 @@ TEST_CASE_FIXTURE(Fixture, "enabling it again starts over")
 
     AdvanceTime(1h);
     Wake();
-    CHECK(histogram.Read().wakeups[21] == 1);
+    CHECK(histogram.Read().counts[21] == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture, "amounts are added to the current hour")
+{
+    histogram.Enable(LocalTime(8, 0));
+    AdvanceTime(1h);
+
+    histogram.Add(120);
+    histogram.Add(3);
+    AdvanceTime(1h);
+    histogram.Add(0);
+    histogram.Add(3600);
+
+    const auto day = histogram.Read();
+    CHECK(day.counts[9] == 123);
+    CHECK(day.counts[10] == 3600);
+    CHECK(Total() == 3723);
 }
 
 TEST_SUITE_END();

@@ -4,12 +4,16 @@ namespace
 {
 
 // A fake, for the screens which show it: a made-up complete day once enabled
-class WakeupHistogramQt : public hal::IWakeupHistogram
+class WakeupHistogramQt : public IHourlyHistogram
 {
 public:
     void Enable(uint32_t) final
     {
         m_enabled = true;
+    }
+
+    void Add(uint32_t) final
+    {
     }
 
     Day Read() const final
@@ -26,7 +30,7 @@ public:
         {
             const auto night = hour < 7 || hour >= 22;
 
-            day.wakeups[hour] = night ? 18 + hour % 4 : 3600 + 97 * hour;
+            day.counts[hour] = night ? 18 + hour % 4 : 3600 + 97 * hour;
         }
         day.complete = true;
 
@@ -39,8 +43,8 @@ private:
 
 } // namespace
 
-hal::IWakeupHistogram&
-hal::IWakeupHistogram::Instance()
+IHourlyHistogram&
+hal::WakeupHistogram()
 {
     static WakeupHistogramQt histogram;
 

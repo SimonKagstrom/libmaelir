@@ -1,4 +1,4 @@
-# The IWakeupHistogram singleton, recorded from the idle hook. Needs CONFIG_TRACING and
+# The hal::WakeupHistogram() singleton, added to from the idle hook. Needs CONFIG_TRACING and
 # CONFIG_TRACING_USER, and a single core
 add_library(wakeup_histogram_zephyr EXCLUDE_FROM_ALL
     wakeup_histogram_zephyr.cc
@@ -6,5 +6,5 @@ add_library(wakeup_histogram_zephyr EXCLUDE_FROM_ALL
 
 target_link_libraries(wakeup_histogram_zephyr
 PUBLIC
-    wakeup_histogram
+    hourly_histogram
 )

@@ -1,4 +1,4 @@
-# The IWakeupHistogram singleton, as a fake
+# The hal::WakeupHistogram() singleton, as a fake
 add_library(wakeup_histogram_qt EXCLUDE_FROM_ALL
     wakeup_histogram_qt.cc
 )

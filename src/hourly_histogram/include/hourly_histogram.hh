@@ -1,27 +1,25 @@
 #pragma once
 
-#include "hal/i_wakeup_histogram.hh"
+#include "i_hourly_histogram.hh"
 
 /**
- * @brief The wakeup histogram, without the hook which calls Record()
+ * @brief The hourly histogram, without what adds to it
  *
  * The local time is the uptime (os::GetTimeStamp()) plus the offset from Enable(), so it
  * doesn't depend on AS::clock, and wraps with the uptime after ~49 days.
+ *
+ * Not locked, since the wakeups are added from the idle thread, which can't preempt the others on a
+ * single core. Added to from another thread, a Read() can rarely get a mix of before and after,
+ * which is fine for debugging.
  */
-class WakeupHistogram : public hal::IWakeupHistogram
+class HourlyHistogram final : public IHourlyHistogram
 {
 public:
     void Enable(uint32_t local_seconds) final;
 
-    Day Read() const final;
+    void Add(uint32_t count = 1) final;
 
-    /**
-     * @brief Count a wakeup. Does nothing until enabled
-     *
-     * Called each time the CPU goes back to sleep, i.e., from the idle thread. Must not preempt
-     * the other methods, which holds for the idle thread on a single core.
-     */
-    void Record();
+    Day Read() const final;
 
 private:
     // Hours since the epoch, in local time
