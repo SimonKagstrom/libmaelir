@@ -3,12 +3,12 @@
 #include "time.hh"
 
 #include <QThread>
-#include <QThreadStorage>
 
 
 namespace
 {
-QThreadStorage<os::ThreadHandle> g_current_thread;
+// WaitThreadExit owns the context. QThreadStorage would delete a pointer on exit.
+thread_local os::ThreadHandle g_current_thread = nullptr;
 }
 
 
@@ -28,19 +28,14 @@ struct ThreadContext
 os::ThreadHandle
 os::detail::GetCurrentThread()
 {
-    if (!g_current_thread.hasLocalData())
-    {
-        return nullptr;
-    }
-
-    return g_current_thread.localData();
+    return g_current_thread;
 }
 
 void
 os::detail::WaitThreadExit(ThreadHandle thread)
 {
     thread->m_thread->wait();
-
+    delete thread->m_thread;
     delete thread;
 }
 
@@ -53,7 +48,7 @@ os::detail::StartThread(const char* name,
 {
     auto out = new ThreadContext;
     out->m_thread = QThread::create([thread_loop, out]() {
-        g_current_thread.setLocalData(out);
+        g_current_thread = out;
         thread_loop();
     });
 
