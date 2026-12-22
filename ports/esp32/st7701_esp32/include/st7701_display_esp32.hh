@@ -1,4 +1,5 @@
 #pragma once
+#include "hal/display_extents.hh"
 #include "hal/i_display.hh"
 #include "semaphore.hh"
 #include "st7701_mipi_panel.hh"
@@ -32,6 +33,8 @@ private:
 
     void OnVsync();
 
+    // Of the panel, i.e., before any rotation
+    const hal::DisplayExtents m_extents;
     esp_ldo_channel_handle_t m_phy_ldo {nullptr};
     esp_lcd_dsi_bus_handle_t m_dsi_bus {nullptr};
     esp_lcd_panel_io_handle_t m_dbi_io {nullptr};

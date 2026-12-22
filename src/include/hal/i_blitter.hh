@@ -17,7 +17,9 @@ struct BlitOperation
     int16_t src_stride;
     int16_t src_offset_x;
     int16_t src_offset_y;
+    /** Required: the width of the destination picture, in pixels */
     int16_t dst_stride;
+    /** Required: the height of the destination picture */
     int16_t dst_height;
     int16_t dst_offset_x;
     int16_t dst_offset_y;

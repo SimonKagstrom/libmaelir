@@ -7,8 +7,6 @@ PUBLIC
     libmaelir_interface
     lvgl
     timer_manager
-PRIVATE
-    display_properties
 )
 
 target_include_directories(ui_menu

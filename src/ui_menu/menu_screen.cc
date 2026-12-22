@@ -1,7 +1,5 @@
 #include "menu_screen.hh"
 
-#include "i_display_properties.hh"
-
 #include <algorithm>
 #include <memory>
 
@@ -92,7 +90,7 @@ MenuScreen::MenuScreen(os::TimerManager& timer_manager,
     lv_obj_set_scrollable(m_menu, false);
     lv_obj_set_flex_flow(m_menu, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_set_size(m_menu, hal::kDisplayWidth * 0.68f, hal::kDisplayHeight * 0.80f);
+    lv_obj_set_size(m_menu, lv_pct(68), lv_pct(80));
     lv_obj_center(m_menu);
 
     lv_obj_set_style_bg_color(

@@ -7,6 +7,5 @@ INTERFACE
 
 target_link_libraries(cohen_sutherland
 INTERFACE
-    display_properties
     libmaelir_interface
 )

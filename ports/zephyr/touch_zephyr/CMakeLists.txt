@@ -12,6 +12,4 @@ target_link_libraries(touch_zephyr
 PUBLIC
     etl::etl
     libmaelir_interface
-PRIVATE
-    display_properties
 )

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hal/display_extents.hh"
 #include "hal/i_power_control.hh"
 #include "hal/i_touch.hh"
 
@@ -15,6 +16,8 @@
  *
  * The driver reports INPUT_ABS_X/Y and INPUT_BTN_TOUCH. Scaling, swapping and inversion into
  * display coordinates are done by the driver, from the touchscreen-common devicetree properties.
+ * The coordinates are clamped to the display size from these, i.e., the display phandle or
+ * output-width/height, or else screen-width/height.
  *
  * One instance at a time. The events come from the input thread, or the driver's work queue with
  * CONFIG_INPUT_MODE_SYNCHRONOUS, and the listener is called from there.
@@ -76,6 +79,7 @@ private:
 
     const device* m_device;
     const gpio_dt_spec m_irq;
+    const hal::DisplayExtents m_extents;
 
     // Built up from the events until a sync. In the input thread
     Sample m_current {};

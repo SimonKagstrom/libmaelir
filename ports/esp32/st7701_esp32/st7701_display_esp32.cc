@@ -1,12 +1,12 @@
 #include "st7701_display_esp32.hh"
 
-#include "i_display_properties.hh"
-
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
 #include <esp_lcd_panel_ops.h>
 
 DisplaySt7701::DisplaySt7701(const st7701::MipiPanel& panel, const BoardConfig& board)
+    : m_extents {static_cast<uint16_t>(panel.timing.h_size),
+                 static_cast<uint16_t>(panel.timing.v_size)}
 {
     esp_ldo_channel_config_t ldo_config {};
     ldo_config.chan_id = board.phy_ldo_channel;
@@ -65,7 +65,7 @@ DisplaySt7701::DisplaySt7701(const st7701::MipiPanel& panel, const BoardConfig& 
     m_frame_buffers[2] = reinterpret_cast<uint16_t*>(
         heap_caps_aligned_calloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE,
                                  1,
-                                 hal::kDisplayWidth * hal::kDisplayHeight * 2,
+                                 m_extents.width * m_extents.height * sizeof(uint16_t),
                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
 
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
@@ -107,8 +107,8 @@ DisplaySt7701::Flip()
     esp_lcd_panel_draw_bitmap(m_panel_handle,
                               0,
                               0,
-                              hal::kDisplayWidth,
-                              hal::kDisplayHeight,
+                              m_extents.width,
+                              m_extents.height,
                               m_frame_buffers[m_current_update_frame]);
 
     m_current_update_frame = !m_current_update_frame;

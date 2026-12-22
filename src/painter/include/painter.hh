@@ -2,12 +2,12 @@
 
 #include "bresenham.hh"
 #include "debug_assert.hh"
-#include "hal/i_display.hh"
-#include "i_display_properties.hh"
 #include "image.hh"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <cstring>
 #include <utility>
 
 namespace painter
@@ -29,22 +29,26 @@ struct Rect
     int32_t height;
 };
 
-void Blit(uint16_t* frame_buffer,
-          const uint16_t* src_buffer,
-          uint32_t src_width,
-          uint32_t src_height,
-          Rect to);
+/** @brief An RGB565 frame buffer to draw on, with rows of @a width pixels */
+struct Canvas
+{
+    uint16_t* pixels;
+    int32_t width;
+    int32_t height;
+};
 
-void Blit(uint16_t* frame_buffer, const Image& image, Rect to);
+void
+Blit(Canvas canvas, const uint16_t* src_buffer, uint32_t src_width, uint32_t src_height, Rect to);
 
-void ZoomedBlit(
-    uint16_t* frame_buffer, uint32_t buffer_width, const Image& image, unsigned factor, Rect to);
+void Blit(Canvas canvas, const Image& image, Rect to);
+
+void ZoomedBlit(Canvas canvas, const Image& image, unsigned factor, Rect to);
 
 
-// The line itself is assumed to be clipped to the display, but the thickness can extend outside
+// The line itself is assumed to be clipped to the canvas, but the thickness can extend outside
 template <typename PointType, uint16_t thickness>
 inline void
-DrawClippedLine(uint16_t* frame_buffer, PointType from, PointType to, uint16_t color)
+DrawClippedLine(Canvas canvas, PointType from, PointType to, uint16_t color)
 {
     static_assert(thickness > 0, "Thickness must be at least 1");
 
@@ -55,16 +59,16 @@ DrawClippedLine(uint16_t* frame_buffer, PointType from, PointType to, uint16_t c
     auto bresenham = Bresenham<PointType>(from, to);
     auto [dx, dy] = bresenham.GetWidthSlope();
     // One pixel across the line in the frame buffer
-    const auto step = dy * static_cast<int>(hal::kDisplayWidth) + dx;
+    const auto step = dy * canvas.width + dx;
 
     for (auto& point : bresenham)
     {
-        // The common case, the whole width is within the display (conservatively in both directions)
-        if (point.x + kFirst >= 0 && point.x + kLast < static_cast<int>(hal::kDisplayWidth) &&
-            point.y + kFirst >= 0 && point.y + kLast < static_cast<int>(hal::kDisplayHeight))
+        // The common case, the whole width is within the canvas (conservatively in both directions)
+        if (point.x + kFirst >= 0 && point.x + kLast < canvas.width && point.y + kFirst >= 0 &&
+            point.y + kLast < canvas.height)
         {
-            auto pixel = &frame_buffer[(point.y + kFirst * dy) * hal::kDisplayWidth + point.x +
-                                       kFirst * dx];
+            auto pixel =
+                &canvas.pixels[(point.y + kFirst * dy) * canvas.width + point.x + kFirst * dx];
 
             for (auto i = 0; i < thickness; ++i)
             {
@@ -79,21 +83,20 @@ DrawClippedLine(uint16_t* frame_buffer, PointType from, PointType to, uint16_t c
             auto x = point.x + dx * i;
             auto y = point.y + dy * i;
 
-            if (x < 0 || x >= static_cast<int>(hal::kDisplayWidth) || y < 0 ||
-                y >= static_cast<int>(hal::kDisplayHeight))
+            if (x < 0 || x >= canvas.width || y < 0 || y >= canvas.height)
             {
                 continue;
             }
-            frame_buffer[y * hal::kDisplayWidth + x] = color;
+            canvas.pixels[y * canvas.width + x] = color;
         }
     }
 }
 
 // Covers the same pixels across as DrawClippedLine with the same thickness, so it can be used
-// for round joints between lines. The center can be anywhere, the circle is clipped to the display
+// for round joints between lines. The center can be anywhere, the circle is clipped to the canvas
 template <typename PointType, uint16_t diameter>
 inline void
-DrawFilledCircle(uint16_t* frame_buffer, PointType center, uint16_t color)
+DrawFilledCircle(Canvas canvas, PointType center, uint16_t color)
 {
     static_assert(diameter > 0, "Diameter must be at least 1");
 
@@ -127,30 +130,26 @@ DrawFilledCircle(uint16_t* frame_buffer, PointType center, uint16_t color)
     for (auto row = 0; row < static_cast<int>(diameter); ++row)
     {
         const auto y = static_cast<int>(center.y) + kFirst + row;
-        if (y < 0 || y >= static_cast<int>(hal::kDisplayHeight))
+        if (y < 0 || y >= canvas.height)
         {
             continue;
         }
 
         const auto x0 = std::max(static_cast<int>(center.x) + kSpans[row].first, 0);
-        const auto x1 = std::min(static_cast<int>(center.x) + kSpans[row].second,
-                                 static_cast<int>(hal::kDisplayWidth) - 1);
+        const auto x1 = std::min(static_cast<int>(center.x) + kSpans[row].second, canvas.width - 1);
         if (x0 > x1)
         {
             continue;
         }
 
-        auto line = &frame_buffer[y * hal::kDisplayWidth];
+        auto line = &canvas.pixels[y * canvas.width];
         std::fill(line + x0, line + x1 + 1, color);
     }
 }
 
 template <typename PointType, uint16_t thickness>
 inline void
-DrawClippedVerticalLine(uint16_t* frame_buffer,
-                        PointType from,
-                        decltype(PointType::y) to_y,
-                        uint16_t color)
+DrawClippedVerticalLine(Canvas canvas, PointType from, decltype(PointType::y) to_y, uint16_t color)
 {
     uint16_t line[16];
 
@@ -161,7 +160,7 @@ DrawClippedVerticalLine(uint16_t* frame_buffer,
 
     to_y = std::clamp(to_y,
                       static_cast<decltype(PointType::y)>(0),
-                      static_cast<decltype(PointType::y)>(hal::kDisplayHeight - 1));
+                      static_cast<decltype(PointType::y)>(canvas.height - 1));
 
     // TODO for the future: Handle lines above 16 in a good way
     static_assert(thickness <= 16, "Thickness must be <= 16 for now");
@@ -172,8 +171,7 @@ DrawClippedVerticalLine(uint16_t* frame_buffer,
 
         for (int y = from.y; y <= to_y; ++y)
         {
-            memcpy(
-                &frame_buffer[y * hal::kDisplayWidth + from.x], line, thickness * sizeof(uint16_t));
+            memcpy(&canvas.pixels[y * canvas.width + from.x], line, thickness * sizeof(uint16_t));
         }
     }
     else
@@ -182,7 +180,7 @@ DrawClippedVerticalLine(uint16_t* frame_buffer,
         {
             for (int y = from.y; y <= to_y; ++y)
             {
-                frame_buffer[y * hal::kDisplayWidth + x] = color;
+                canvas.pixels[y * canvas.width + x] = color;
             }
         }
     }
@@ -190,14 +188,14 @@ DrawClippedVerticalLine(uint16_t* frame_buffer,
 
 template <typename PointType, uint16_t thickness, LineStyle style = LineStyle::kSolid>
 inline void
-DrawClippedHorizontalLine(uint16_t* frame_buffer,
+DrawClippedHorizontalLine(Canvas canvas,
                           PointType from,
                           decltype(PointType::x) to_x,
                           uint16_t color)
 {
     // Assumed to be clipped, panic if not
-    debug_assert(from.y >= 0 && from.y < hal::kDisplayHeight);
-    debug_assert(to_x >= 0 && to_x < hal::kDisplayWidth);
+    debug_assert(from.y >= 0 && from.y < canvas.height);
+    debug_assert(to_x >= 0 && to_x < canvas.width);
 
     for (auto y = from.y; y < from.y + thickness; ++y)
     {
@@ -211,7 +209,7 @@ DrawClippedHorizontalLine(uint16_t* frame_buffer,
                 }
             }
 
-            frame_buffer[y * hal::kDisplayWidth + x] = color;
+            canvas.pixels[y * canvas.width + x] = color;
         }
     }
 }

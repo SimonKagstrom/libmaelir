@@ -17,10 +17,6 @@ add_subdirectory(libmaelir_target_unittest)
 
 add_library(libmaelir_target ALIAS libmaelir_target_unittest)
 
-if(NOT TARGET display_properties)
-    add_library(display_properties ALIAS display_800x800)
-endif()
-
 # Only the common and GadgetBridge state and messages. When built from an application's
 # unittests, the application's (which must include these) are used instead
 if(NOT TARGET generated_application_state)
@@ -51,6 +47,7 @@ add_executable(unittest_libmaelir
     test_brightness_controller.cc
     test_calendar.cc
     test_clock_handler.cc
+    test_cohen_sutherland.cc
     test_distance_string.cc
     test_filesystem.cc
     test_hourly_histogram.cc
@@ -77,6 +74,7 @@ target_link_libraries(unittest_libmaelir
     ble_connection
     brightness_controller
     clock_handler
+    cohen_sutherland
     doctest::doctest
     gadget_bridge
     hourly_histogram

@@ -1,9 +1,10 @@
 #include "touch_esp32.hh"
 
-#include "i_display_properties.hh"
-
-TouchEsp32::TouchEsp32(const i2c_master_bus_config_t &i2c_mst_config, gpio_num_t interrupt_pin)
+TouchEsp32::TouchEsp32(const i2c_master_bus_config_t& i2c_mst_config,
+                       gpio_num_t interrupt_pin,
+                       hal::DisplayExtents extents)
     : m_interrupt_pin(interrupt_pin)
+    , m_extents(extents)
 {
     // TODO: All this is hardcoded for this particular case...
     i2c_master_bus_handle_t i2c_handle;
@@ -27,8 +28,8 @@ TouchEsp32::TouchEsp32(const i2c_master_bus_config_t &i2c_mst_config, gpio_num_t
     };
 
     const esp_lcd_touch_config_t tp_cfg = {
-        .x_max = hal::kDisplayWidth,
-        .y_max = hal::kDisplayHeight,
+        .x_max = m_extents.width,
+        .y_max = m_extents.height,
         .rst_gpio_num = GPIO_NUM_NC,
         .int_gpio_num = m_interrupt_pin,
         .levels =
@@ -97,7 +98,7 @@ TouchEsp32::GetActiveTouchData()
         auto point = m_tp->data.coords[i];
 
         std::swap(point.x, point.y);
-        point.x = hal::kDisplayWidth - point.x;
+        point.x = m_extents.width - point.x;
 
         m_touch_data_buffer.push_back(
             {.pressed = true, .was_pressed = m_was_pressed, .x = point.x, .y = point.y});

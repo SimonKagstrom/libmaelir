@@ -10,7 +10,4 @@ PUBLIC
 target_link_libraries(blitter_host
 PUBLIC
     libmaelir_interface
-PRIVATE
-    display_properties
-    painter
 )

@@ -13,6 +13,4 @@ PUBLIC
     idf::esp_driver_ppa
     idf::esp_mm
     libmaelir_interface
-PRIVATE
-    display_properties
 )

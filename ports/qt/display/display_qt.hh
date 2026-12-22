@@ -1,19 +1,20 @@
 #pragma once
 
+#include "hal/display_extents.hh"
 #include "hal/i_display.hh"
-#include "i_display_properties.hh"
 
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QImage>
 #include <QObject>
+#include <vector>
 
 class DisplayQt : public QObject, public hal::IDisplay
 {
     Q_OBJECT
 
 public:
-    DisplayQt(QGraphicsScene* scene);
+    DisplayQt(QGraphicsScene* scene, hal::DisplayExtents extents);
 
     uint16_t* GetFrameBuffer(hal::IDisplay::Owner owner) final;
     void Flip() final;
@@ -28,9 +29,10 @@ private slots:
 private:
     void SetActive(bool active) final;
 
+    const hal::DisplayExtents m_extents;
     std::unique_ptr<QImage> m_screen;
     QImage m_circle_mask;
     QGraphicsPixmapItem* m_pixmap;
 
-    std::array<uint16_t, hal::kDisplayWidth * hal::kDisplayHeight> m_frame_buffer;
+    std::vector<uint16_t> m_frame_buffer;
 };

@@ -1,11 +1,10 @@
 #include "touch_zephyr.hh"
 
-#include "i_display_properties.hh"
-
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <zephyr/input/input_touch.h>
 
 // For all input devices, since the device is only known at runtime
 INPUT_CALLBACK_DEFINE_NAMED(nullptr, TouchZephyr::OnInputEvent, nullptr, touch_zephyr);
@@ -30,6 +29,22 @@ ToDisplay(int32_t value, int32_t size)
     return static_cast<uint16_t>(std::min(value, size - 1));
 }
 
+hal::DisplayExtents
+GetExtents(const device* touch)
+{
+    // Touchscreen drivers have it first in their config, see INPUT_TOUCH_STRUCT_CHECK
+    auto common = static_cast<const input_touchscreen_common_config*>(touch->config);
+
+    if (common->output_width > 0 && common->output_height > 0)
+    {
+        return {static_cast<uint16_t>(common->output_width),
+                static_cast<uint16_t>(common->output_height)};
+    }
+
+    return {static_cast<uint16_t>(common->screen_width),
+            static_cast<uint16_t>(common->screen_height)};
+}
+
 } // namespace
 
 // Resumed, since it's suspended at boot with CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE
@@ -43,6 +58,7 @@ TouchZephyr::TouchZephyr(const device* touch,
                          pm_device_action start_action)
     : m_device(touch)
     , m_irq(irq)
+    , m_extents(GetExtents(touch))
 {
     __ASSERT(device_is_ready(touch), "Touch controller not ready");
     __ASSERT(gpio_is_ready_dt(&irq), "Touch IRQ GPIO not ready");
@@ -152,11 +168,11 @@ TouchZephyr::HandleEvent(const input_event& event)
 {
     if (event.type == INPUT_EV_ABS && event.code == INPUT_ABS_X)
     {
-        m_current.x = ToDisplay(event.value, hal::kDisplayWidth);
+        m_current.x = ToDisplay(event.value, m_extents.width);
     }
     else if (event.type == INPUT_EV_ABS && event.code == INPUT_ABS_Y)
     {
-        m_current.y = ToDisplay(event.value, hal::kDisplayHeight);
+        m_current.y = ToDisplay(event.value, m_extents.height);
     }
     else if (event.type == INPUT_EV_KEY && event.code == INPUT_BTN_TOUCH)
     {

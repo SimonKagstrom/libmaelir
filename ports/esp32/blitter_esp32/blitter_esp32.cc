@@ -1,7 +1,6 @@
 #include "blitter_esp32.hh"
 
 #include "debug_assert.hh"
-#include "i_display_properties.hh"
 
 #include <algorithm>
 #include <cassert>
@@ -22,31 +21,11 @@ namespace
 {
 
 std::pair<uint32_t, uint32_t>
-GetDestinationFramebufferSize(hal::Rotation rotation)
-{
-    switch (rotation)
-    {
-    case hal::Rotation::k90:
-    case hal::Rotation::k270:
-        return {static_cast<uint32_t>(hal::kDisplayHeight),
-                static_cast<uint32_t>(hal::kDisplayWidth)};
-    case hal::Rotation::k0:
-    case hal::Rotation::k180:
-    default:
-        return {static_cast<uint32_t>(hal::kDisplayWidth),
-                static_cast<uint32_t>(hal::kDisplayHeight)};
-    }
-}
-
-std::pair<uint32_t, uint32_t>
 GetDestinationPictureSize(const hal::BlitOperation& op)
 {
-    if (op.dst_stride > 0 && op.dst_height > 0)
-    {
-        return {static_cast<uint32_t>(op.dst_stride), static_cast<uint32_t>(op.dst_height)};
-    }
+    assert(op.dst_stride > 0 && op.dst_height > 0);
 
-    return GetDestinationFramebufferSize(op.rotation);
+    return {static_cast<uint32_t>(op.dst_stride), static_cast<uint32_t>(op.dst_height)};
 }
 
 size_t

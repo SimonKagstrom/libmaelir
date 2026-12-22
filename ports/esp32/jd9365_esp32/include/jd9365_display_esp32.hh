@@ -1,4 +1,5 @@
 #pragma once
+#include "hal/display_extents.hh"
 #include "hal/i_display.hh"
 #include "semaphore.hh"
 
@@ -19,6 +20,8 @@ private:
 
     void OnVsync();
 
+    // Of the panel, i.e., before any rotation
+    const hal::DisplayExtents m_extents;
     esp_lcd_panel_handle_t m_panel_handle {nullptr};
     uint16_t* m_frame_buffers[3] {nullptr, nullptr, nullptr};
     std::atomic<uint8_t> m_current_update_frame {0};

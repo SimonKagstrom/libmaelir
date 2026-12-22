@@ -2,10 +2,11 @@
 
 #include <QPainter>
 
-DisplayQt::DisplayQt(QGraphicsScene* scene)
-    : m_screen(
-          std::make_unique<QImage>(hal::kDisplayWidth, hal::kDisplayHeight, QImage::Format_RGB32))
+DisplayQt::DisplayQt(QGraphicsScene* scene, hal::DisplayExtents extents)
+    : m_extents(extents)
+    , m_screen(std::make_unique<QImage>(extents.width, extents.height, QImage::Format_RGB32))
     , m_pixmap(scene->addPixmap(QPixmap::fromImage(*m_screen)))
+    , m_frame_buffer(extents.width * extents.height)
 {
     connect(this, SIGNAL(DoFlip()), this, SLOT(UpdateScreen()));
 }
@@ -37,11 +38,11 @@ DisplayQt::SetActive(bool)
 void
 DisplayQt::UpdateScreen()
 {
-    for (int y = 0; y < hal::kDisplayHeight; ++y)
+    for (int y = 0; y < m_extents.height; ++y)
     {
-        for (int x = 0; x < hal::kDisplayWidth; ++x)
+        for (int x = 0; x < m_extents.width; ++x)
         {
-            auto rgb565 = m_frame_buffer[y * hal::kDisplayWidth + x];
+            auto rgb565 = m_frame_buffer[y * m_extents.width + x];
             auto r = (rgb565 >> 11) & 0x1F;
             auto g = (rgb565 >> 5) & 0x3F;
             auto b = rgb565 & 0x1F;

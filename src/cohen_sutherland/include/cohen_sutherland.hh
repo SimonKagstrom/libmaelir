@@ -1,6 +1,9 @@
 #pragma once
 
-#include "i_display_properties.hh"
+#include "hal/display_extents.hh"
+
+#include <cstdint>
+#include <type_traits>
 
 namespace cs
 {
@@ -12,17 +15,19 @@ constexpr int kRight = 0b0010;
 constexpr int kBottom = 0b0100;
 constexpr int kTop = 0b1000;
 
-// Compute the region code for a point (x, y)
+/** @brief The region code of (x, y) relative to the area 0..width - 1, 0..height - 1 */
 int
-ComputeRegionCode(auto x, auto y)
+ComputeRegionCode(hal::DisplayExtents bounds, auto x, auto y)
 {
+    const int32_t right = bounds.width - 1;
+    const int32_t top = bounds.height - 1;
     int code = kInside;
 
     if (x < 0)
     {
         code |= kLeft;
     }
-    else if (x > hal::kDisplayWidth)
+    else if (x > right)
     {
         code |= kRight;
     }
@@ -30,7 +35,7 @@ ComputeRegionCode(auto x, auto y)
     {
         code |= kBottom;
     }
-    else if (y > hal::kDisplayHeight)
+    else if (y > top)
     {
         code |= kTop;
     }
@@ -38,43 +43,51 @@ ComputeRegionCode(auto x, auto y)
     return code;
 }
 
+/** @brief Check if (x, y) is within @a bounds */
 bool
-PointClipsDisplay(auto x, auto y)
+PointInside(hal::DisplayExtents bounds, auto x, auto y)
 {
-    return ComputeRegionCode(x, y) == kInside;
+    return ComputeRegionCode(bounds, x, y) == kInside;
 }
 
-// Check if the line between (x0, y0) and (x1, y1) clips the display area
+/**
+ * @brief Clip the line between (x0, y0) and (x1, y1) to @a bounds
+ *
+ * @return true if some of the line is within the bounds, with the end points moved inside.
+ * Otherwise false, and the end points may have been moved
+ */
 bool
-ClipLineToDisplay(auto &x0, auto &y0, auto &x1, auto &y1)
+ClipLine(hal::DisplayExtents bounds, auto& x0, auto& y0, auto& x1, auto& y1)
 {
-    auto code0 = ComputeRegionCode(x0, y0);
-    auto code1 = ComputeRegionCode(x1, y1);
+    const int32_t right = bounds.width - 1;
+    const int32_t top = bounds.height - 1;
+    auto code0 = ComputeRegionCode(bounds, x0, y0);
+    auto code1 = ComputeRegionCode(bounds, x1, y1);
     bool accept = false;
 
     while (true)
     {
         if ((code0 | code1) == 0)
         {
-            // Both endpoints are kInside the display area
+            // Both endpoints are inside
             accept = true;
             break;
         }
         else if (code0 & code1)
         {
-            // Both endpoints share an outside region, so the line is outside the display area
+            // Both endpoints share an outside region, so the line is outside
             break;
         }
         else
         {
-            // Some segment of the line is kInside the display area
+            // Some segment of the line is inside
             auto code_out = code1 > code0 ? code1 : code0;
             std::decay_t<decltype(x0)> x, y;
 
             if (code_out & kTop)
             {
-                x = x0 + (x1 - x0) * (hal::kDisplayHeight - y0) / (y1 - y0);
-                y = hal::kDisplayHeight;
+                x = x0 + (x1 - x0) * (top - y0) / (y1 - y0);
+                y = top;
             }
             else if (code_out & kBottom)
             {
@@ -83,8 +96,8 @@ ClipLineToDisplay(auto &x0, auto &y0, auto &x1, auto &y1)
             }
             else if (code_out & kRight)
             {
-                y = y0 + (y1 - y0) * (hal::kDisplayWidth - x0) / (x1 - x0);
-                x = hal::kDisplayWidth;
+                y = y0 + (y1 - y0) * (right - x0) / (x1 - x0);
+                x = right;
             }
             else // kLeft
             {
@@ -96,13 +109,13 @@ ClipLineToDisplay(auto &x0, auto &y0, auto &x1, auto &y1)
             {
                 x0 = x;
                 y0 = y;
-                code0 = ComputeRegionCode(x0, y0);
+                code0 = ComputeRegionCode(bounds, x0, y0);
             }
             else
             {
                 x1 = x;
                 y1 = y;
-                code1 = ComputeRegionCode(x1, y1);
+                code1 = ComputeRegionCode(bounds, x1, y1);
             }
         }
     }

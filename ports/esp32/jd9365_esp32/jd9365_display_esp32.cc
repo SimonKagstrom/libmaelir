@@ -1,13 +1,26 @@
 #include "jd9365_display_esp32.hh"
 
-#include "i_display_properties.hh"
-
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
 #include <esp_lcd_panel_ops.h>
 
+namespace
+{
+
+hal::DisplayExtents
+GetExtents(const esp_lcd_panel_dev_config_t& panel_config)
+{
+    auto vendor_config = static_cast<const jd9365_vendor_config_t*>(panel_config.vendor_config);
+    const auto& timing = vendor_config->mipi_config.dpi_config->video_timing;
+
+    return {static_cast<uint16_t>(timing.h_size), static_cast<uint16_t>(timing.v_size)};
+}
+
+} // namespace
+
 DisplayJd9365::DisplayJd9365(esp_lcd_panel_io_handle_t io_handle,
                              const esp_lcd_panel_dev_config_t& panel_config)
+    : m_extents(GetExtents(panel_config))
 {
     ESP_ERROR_CHECK(esp_lcd_new_panel_jd9365(io_handle, &panel_config, &m_panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(m_panel_handle));
@@ -21,7 +34,7 @@ DisplayJd9365::DisplayJd9365(esp_lcd_panel_io_handle_t io_handle,
     m_frame_buffers[2] = reinterpret_cast<uint16_t*>(
         heap_caps_aligned_calloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE,
                                  1,
-                                 hal::kDisplayWidth * hal::kDisplayHeight * 2,
+                                 m_extents.width * m_extents.height * sizeof(uint16_t),
                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
 
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
@@ -67,8 +80,8 @@ DisplayJd9365::Flip()
     esp_lcd_panel_draw_bitmap(m_panel_handle,
                               0,
                               0,
-                              hal::kDisplayWidth,
-                              hal::kDisplayHeight,
+                              m_extents.width,
+                              m_extents.height,
                               m_frame_buffers[m_current_update_frame]);
     m_current_update_frame = !m_current_update_frame;
     m_flip_requested = true;

@@ -7,8 +7,9 @@
 namespace
 {
 
-constexpr auto kWidth = static_cast<int>(hal::kDisplayWidth);
-constexpr auto kHeight = static_cast<int>(hal::kDisplayHeight);
+// Not square, to catch mixed up width and height
+constexpr auto kWidth = 400;
+constexpr auto kHeight = 320;
 // To catch writes outside the frame buffer
 constexpr auto kGuardSize = 4 * kWidth;
 constexpr uint16_t kGuardValue = 0xdead;
@@ -58,6 +59,11 @@ public:
         return m_data.data() + kGuardSize;
     }
 
+    painter::Canvas Canvas()
+    {
+        return {Pixels(), kWidth, kHeight};
+    }
+
     bool GuardsIntact() const
     {
         return std::all_of(m_data.begin(),
@@ -66,6 +72,11 @@ public:
                std::all_of(m_data.end() - kGuardSize, m_data.end(), [](auto v) {
                    return v == kGuardValue;
                });
+    }
+
+    size_t Count(uint16_t color)
+    {
+        return std::count(Pixels(), Pixels() + kWidth * kHeight, color);
     }
 
     bool operator==(const FrameBuffer& other) const = default;
@@ -96,8 +107,8 @@ TestLines()
         // Just inside the edges
         {{1, 1}, {1, 50}},
         {{2, 10}, {80, 12}},
-        {{kRight - 1, 10}, {kRight - 2, 300}},
-        {{10, kBottom - 2}, {400, kBottom - 1}},
+        {{kRight - 1, 10}, {kRight - 2, kBottom - 20}},
+        {{10, kBottom - 2}, {kRight - 20, kBottom - 1}},
         // Short lines in the middle
         {{100, 100}, {104, 100}},
         {{100, 100}, {100, 97}},
@@ -127,7 +138,7 @@ RequireSameAsReference()
     for (const auto& [from, to] : TestLines())
     {
         ReferenceLine(reference.Pixels(), from, to, thickness, color);
-        painter::DrawClippedLine<Point, thickness>(optimized.Pixels(), from, to, color);
+        painter::DrawClippedLine<Point, thickness>(optimized.Canvas(), from, to, color);
 
         color++;
     }
@@ -193,7 +204,7 @@ RequireCircleSameAsReference()
     for (const auto& center : centers)
     {
         ReferenceCircle(reference.Pixels(), center, diameter, color);
-        painter::DrawFilledCircle<Point, diameter>(optimized.Pixels(), center, color);
+        painter::DrawFilledCircle<Point, diameter>(optimized.Canvas(), center, color);
 
         color++;
     }
@@ -236,7 +247,7 @@ TEST_CASE("a thick line at the edge is clipped")
     FrameBuffer fb;
 
     // Horizontal, so the width is vertical: 2 pixels above are outside the display
-    painter::DrawClippedLine<Point, 5>(fb.Pixels(), {10, 0}, {20, 0}, 0xffff);
+    painter::DrawClippedLine<Point, 5>(fb.Canvas(), {10, 0}, {20, 0}, 0xffff);
 
     REQUIRE(fb.GuardsIntact());
     REQUIRE(fb.Pixels()[0 * kWidth + 15] == 0xffff);
@@ -273,8 +284,8 @@ TEST_CASE("a filled circle covers the same pixels across as a line of the same t
     FrameBuffer circle;
 
     // Horizontal line, so the width is vertical. Compare the column at the end point
-    painter::DrawClippedLine<Point, 8>(line.Pixels(), {100, 100}, {150, 100}, 1);
-    painter::DrawFilledCircle<Point, 8>(circle.Pixels(), Point {150, 100}, 1);
+    painter::DrawClippedLine<Point, 8>(line.Canvas(), {100, 100}, {150, 100}, 1);
+    painter::DrawFilledCircle<Point, 8>(circle.Canvas(), Point {150, 100}, 1);
 
     for (auto y = 90; y < 110; ++y)
     {
@@ -285,6 +296,77 @@ TEST_CASE("a filled circle covers the same pixels across as a line of the same t
     REQUIRE(circle.Pixels()[100 * kWidth + 146] == 1);
     REQUIRE(circle.Pixels()[100 * kWidth + 153] == 1);
     REQUIRE(circle.Pixels()[100 * kWidth + 154] == 0);
+}
+
+TEST_CASE("a vertical line is clipped at the bottom of the canvas")
+{
+    FrameBuffer fb;
+
+    painter::DrawClippedVerticalLine<Point, 4>(fb.Canvas(), {kWidth - 4, 10}, kHeight + 50, 1);
+
+    REQUIRE(fb.GuardsIntact());
+    CHECK(fb.Count(1) == 4 * (kHeight - 10));
+    CHECK(fb.Pixels()[(kHeight - 1) * kWidth + kWidth - 1] == 1);
+    CHECK(fb.Pixels()[9 * kWidth + kWidth - 1] == 0);
+}
+
+TEST_CASE("a vertical line can be drawn upwards")
+{
+    FrameBuffer fb;
+
+    painter::DrawClippedVerticalLine<Point, 1>(fb.Canvas(), {5, 20}, 10, 1);
+
+    REQUIRE(fb.GuardsIntact());
+    CHECK(fb.Count(1) == 11);
+    CHECK(fb.Pixels()[10 * kWidth + 5] == 1);
+    CHECK(fb.Pixels()[20 * kWidth + 5] == 1);
+}
+
+TEST_CASE("blits are clipped to the canvas")
+{
+    FrameBuffer fb;
+    const std::vector<uint16_t> src(20 * 10, 1);
+
+    SUBCASE("at the bottom right")
+    {
+        painter::Blit(fb.Canvas(), src.data(), 20, 10, {kWidth - 5, kHeight - 3, 20, 10});
+
+        REQUIRE(fb.GuardsIntact());
+        CHECK(fb.Count(1) == 5 * 3);
+        CHECK(fb.Pixels()[(kHeight - 1) * kWidth + kWidth - 1] == 1);
+    }
+
+    SUBCASE("at the top left")
+    {
+        painter::Blit(fb.Canvas(), src.data(), 20, 10, {-5, -3, 20, 10});
+
+        REQUIRE(fb.GuardsIntact());
+        CHECK(fb.Count(1) == 15 * 7);
+        CHECK(fb.Pixels()[0] == 1);
+        CHECK(fb.Pixels()[6 * kWidth + 14] == 1);
+    }
+
+    SUBCASE("an image at the bottom right")
+    {
+        SingleColorImage image(20, 10, 2, 1);
+
+        painter::Blit(fb.Canvas(), image, {kWidth - 5, kHeight - 3, 20, 10});
+
+        REQUIRE(fb.GuardsIntact());
+        CHECK(fb.Count(1) == 5 * 3);
+    }
+
+    SUBCASE("zoomed out at the bottom right")
+    {
+        SingleColorImage image(20, 10, 2, 1);
+
+        // Every second pixel, so 10x5 pixels of which 5x2 fit
+        painter::ZoomedBlit(fb.Canvas(), image, 2, {kWidth - 5, kHeight - 2, 20, 10});
+
+        REQUIRE(fb.GuardsIntact());
+        CHECK(fb.Count(1) == 5 * 2);
+        CHECK(fb.Pixels()[(kHeight - 1) * kWidth + kWidth - 1] == 1);
+    }
 }
 
 TEST_SUITE_END();

@@ -1,7 +1,5 @@
 #include "st7701_rgb_esp32.hh"
 
-#include "i_display_properties.hh"
-
 #include <cstring>
 #include <driver/i2c_master.h>
 #include <driver/spi_master.h>
@@ -165,16 +163,13 @@ const st7701_lcd_init_cmd_t kSt7701InitOperations[] = {
 St7701RgbEsp32::St7701RgbEsp32(const esp_lcd_panel_io_3wire_spi_config_t& io_config,
                                const esp_lcd_rgb_panel_config_t& rgb_config)
 {
-    m_frame_buffers[0] = static_cast<uint16_t*>(
-        heap_caps_aligned_calloc(64,
-                                 1,
-                                 hal::kDisplayWidth * hal::kDisplayHeight * 2,
-                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
-    m_frame_buffers[1] = static_cast<uint16_t*>(
-        heap_caps_aligned_calloc(64,
-                                 1,
-                                 hal::kDisplayWidth * hal::kDisplayHeight * 2,
-                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
+    const auto frame_buffer_bytes =
+        rgb_config.timings.h_res * rgb_config.timings.v_res * sizeof(uint16_t);
+
+    m_frame_buffers[0] = static_cast<uint16_t*>(heap_caps_aligned_calloc(
+        64, 1, frame_buffer_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
+    m_frame_buffers[1] = static_cast<uint16_t*>(heap_caps_aligned_calloc(
+        64, 1, frame_buffer_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED));
 
     assert(m_frame_buffers[0]);
     assert(m_frame_buffers[1]);
