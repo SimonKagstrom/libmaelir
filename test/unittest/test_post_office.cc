@@ -29,9 +29,8 @@ public:
     {
         mailbox.Collect()
             .On<MSG::samsa>([this]() { Samsa(); })
-            .On<MSG::gregor>([this](auto gregor) {
-                Gregor(gregor->caller_number, gregor->caller_name);
-            });
+            .On<MSG::gregor>(
+                [this](auto gregor) { Gregor(gregor->caller_number, gregor->caller_name); });
     }
 
     PostOffice<MSG::UnittestMessages> post_office;
@@ -136,7 +135,8 @@ TEST_CASE_FIXTURE(Fixture, "messages can be handled")
         {
             std::shared_ptr<const MSG::samsa> samsa;
 
-            samsa_listener->m_mailbox->Collect().On<MSG::samsa>([&samsa](auto msg) { samsa = msg; });
+            samsa_listener->m_mailbox->Collect().On<MSG::samsa>(
+                [&samsa](auto msg) { samsa = msg; });
             CHECK(samsa);
         }
     }
@@ -234,9 +234,7 @@ TEST_CASE_FIXTURE(Fixture, "handled messages are freed")
 
     WHEN("the messages are collected")
     {
-        all_listener->m_mailbox->Collect().On<MSG::gregor>([&handled](auto msg) {
-            handled = msg;
-        });
+        all_listener->m_mailbox->Collect().On<MSG::gregor>([&handled](auto msg) { handled = msg; });
 
         THEN("they are no longer referenced by the mailbox")
         {
@@ -297,6 +295,123 @@ TEST_CASE_FIXTURE(Fixture, "a mailbox keeps all messages of a burst, and keeps w
             REQUIRE_CALL(*this, Gregor("small", std::to_string(i))).IN_SEQUENCE(seq);
             REQUIRE_CALL(*this, Gregor("small", std::to_string(i + 1))).IN_SEQUENCE(seq);
             Collect(mailbox);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "small trivially copyable messages are sent by value")
+{
+    static_assert(detail::kIsInlineMessage<MSG::samsa>);
+    static_assert(detail::kIsInlineMessage<MSG::grete>);
+    static_assert(!detail::kIsInlineMessage<MSG::gregor>, "Not trivially copyable");
+    static_assert(!detail::kIsInlineMessage<MSG::apple>, "Too large");
+    static_assert(!detail::kIsInlineMessage<MSG::lodger>, "Not trivially copyable");
+
+    auto first = std::make_unique<ReceiverThread<MSG::grete, MSG::apple>>(post_office);
+    auto second = std::make_unique<ReceiverThread<MSG::grete, MSG::apple>>(post_office);
+    ALLOW_CALL(first->notifier, Notify());
+    ALLOW_CALL(second->notifier, Notify());
+
+    std::array<os::shared_ptr<const MSG::grete>, 2> gretes;
+    std::array<os::shared_ptr<const MSG::apple>, 2> apples;
+    auto collect = [&gretes, &apples](auto& listener, auto i) {
+        listener.m_mailbox->Collect()
+            .template On<MSG::grete>([&gretes, i](auto msg) { gretes[i] = msg; })
+            .template On<MSG::apple>([&apples, i](auto msg) { apples[i] = msg; });
+    };
+
+    WHEN("an inline message is sent to two mailboxes")
+    {
+        post_office.Send<MSG::grete>({1234, 4});
+        collect(*first, 0);
+        collect(*second, 1);
+
+        THEN("each gets its own copy, also with a shared_ptr handler")
+        {
+            REQUIRE(gretes[0]);
+            REQUIRE(gretes[1]);
+            CHECK(gretes[0] != gretes[1]);
+            for (const auto& grete : gretes)
+            {
+                CHECK(grete->violin == 1234);
+                CHECK(grete->string == 4);
+            }
+        }
+    }
+
+    WHEN("a heap message is sent to two mailboxes")
+    {
+        post_office.Send<MSG::apple>({{1, 2, 3, 4}});
+        collect(*first, 0);
+        collect(*second, 1);
+
+        THEN("they share it")
+        {
+            REQUIRE(apples[0]);
+            CHECK(apples[0] == apples[1]);
+            CHECK(apples[0]->bruises == std::array<uint32_t, 4> {1, 2, 3, 4});
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "inline and heap messages are handled by reference, in order")
+{
+    auto listener = std::make_unique<
+        ReceiverThread<MSG::gregor, MSG::samsa, MSG::grete, MSG::apple, MSG::lodger>>(post_office);
+    ALLOW_CALL(listener->notifier, Notify());
+
+    std::vector<std::string> handled;
+    auto collect = [&handled, &listener]() {
+        listener->m_mailbox->Collect()
+            .On<MSG::lodger>([&handled](const MSG::lodger& lodger) {
+                handled.push_back("lodger " + std::to_string(lodger.number));
+            })
+            .On<MSG::grete>([&handled](const MSG::grete& grete) {
+                handled.push_back("grete " + std::to_string(grete.violin) + "/" +
+                                  std::to_string(grete.string));
+            })
+            .On<MSG::gregor>([&handled](const MSG::gregor& gregor) {
+                handled.push_back("gregor " + gregor.caller_number);
+            })
+            .On<MSG::apple>([&handled](const MSG::apple& apple) {
+                handled.push_back("apple " + std::to_string(apple.bruises[3]));
+            })
+            .On<MSG::samsa>([&handled]() { handled.push_back("samsa"); });
+    };
+
+    WHEN("messages of both kinds are interleaved")
+    {
+        post_office.Send<MSG::grete>({1, 2});
+        post_office.Send<MSG::gregor>({"3", "name"});
+        post_office.Send<MSG::samsa>();
+        post_office.Send<MSG::apple>({{4, 5, 6, 7}});
+        post_office.Send<MSG::grete>({8, 9});
+        post_office.Send(MSG::lodger(10));
+        collect();
+
+        THEN("all are handled with their contents, in the order they were sent")
+        {
+            CHECK(handled ==
+                  std::vector<std::string> {
+                      "grete 1/2", "gregor 3", "samsa", "apple 7", "grete 8/9", "lodger 10"});
+        }
+    }
+
+    WHEN("a burst of inline messages is sent")
+    {
+        constexpr auto kBurstSize = 50;
+
+        for (auto i = 0; i < kBurstSize; i++)
+        {
+            post_office.Send<MSG::grete>({static_cast<uint16_t>(i), 0});
+        }
+        collect();
+
+        THEN("all are kept")
+        {
+            REQUIRE(handled.size() == kBurstSize);
+            CHECK(handled.front() == "grete 0/0");
+            CHECK(handled.back() == "grete 49/0");
         }
     }
 }

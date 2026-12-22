@@ -74,9 +74,10 @@ GadgetBridgeProtocol::Poll()
         .On<MSG::answer_call>([this]() { m_calls.Answer(); })
         .On<MSG::decline_call>([this]() { m_calls.Decline(); })
         .On<MSG::hangup_call>([this]() { m_calls.Hangup(); })
-        .On<MSG::user_dismissed_message>(
-            [this](auto msg) { m_notifications.OnUserDismissed(msg->id); })
-        .On<MSG::send_steps>([this](auto msg) { m_device.AddSteps(msg->steps); });
+        .On<MSG::user_dismissed_message>([this](const MSG::user_dismissed_message& msg) {
+            m_notifications.OnUserDismissed(msg.id);
+        })
+        .On<MSG::send_steps>([this](const MSG::send_steps& msg) { m_device.AddSteps(msg.steps); });
 }
 
 void

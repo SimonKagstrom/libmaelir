@@ -5,14 +5,18 @@
 #include "mutex.hh"
 #include "shared_ptr.hh"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <etl/vector.h>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 constexpr auto kMaxSubscribersPerMessage = 8;
@@ -23,12 +27,84 @@ class PostOffice;
 namespace detail
 {
 
-// The stored message, independent of the message list
-struct RawEnvelope
+// Trivially copyable messages up to this size are stored in the envelope, without allocation
+constexpr std::size_t kInlineMessageSize = 7;
+
+template <typename T>
+constexpr bool kIsInlineMessage =
+    sizeof(T) <= kInlineMessageSize && std::is_trivially_copyable_v<T>;
+
+// The stored message, independent of the message list. Copied to each receiving mailbox.
+class RawEnvelope
 {
-    uint8_t index;
-    os::shared_ptr<const void> message;
+public:
+    template <typename T>
+    static RawEnvelope Create(uint8_t index, T message)
+    {
+        RawEnvelope out;
+
+        out.m_index = index;
+        if constexpr (kIsInlineMessage<T>)
+        {
+            std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(T)>>(message),
+                              out.m_inline.begin());
+        }
+        else
+        {
+            // A single allocation, freed when the last receiver has dropped it
+            out.m_shared = os::make_shared<const T>(std::move(message));
+        }
+
+        return out;
+    }
+
+    uint8_t Index() const
+    {
+        return m_index;
+    }
+
+    // The message, of the type given to Create. Inline messages are returned as a copy.
+    template <typename T>
+    decltype(auto) Get() const
+    {
+        if constexpr (kIsInlineMessage<T>)
+        {
+            std::array<std::byte, sizeof(T)> bytes;
+
+            std::copy_n(m_inline.begin(), sizeof(T), bytes.begin());
+            return std::bit_cast<T>(bytes);
+        }
+        else
+        {
+            return *static_cast<const T*>(m_shared.get());
+        }
+    }
+
+    // As Get, but shared. Allocates for inline messages.
+    template <typename T>
+    os::shared_ptr<const T> Shared() const
+    {
+        if constexpr (kIsInlineMessage<T>)
+        {
+            return os::make_shared<const T>(Get<T>());
+        }
+        else
+        {
+            return os::static_pointer_cast<const T>(m_shared);
+        }
+    }
+
+private:
+    RawEnvelope() = default;
+
+    // Null for inline messages
+    os::shared_ptr<const void> m_shared;
+    uint8_t m_index {0};
+    std::array<std::byte, kInlineMessageSize> m_inline {};
 };
+
+// The index and the inline message fill the pointer alignment slot
+static_assert(sizeof(RawEnvelope) == sizeof(os::shared_ptr<const void>) + 1 + kInlineMessageSize);
 
 // Shared between the subscriber and the post office, so that a Send in progress can
 // outlive the Mailbox
@@ -86,7 +162,7 @@ public:
 
             for (const auto& raw : impl.RetrieveAll())
             {
-                if (auto& handler = m_handlers[raw.index])
+                if (auto& handler = m_handlers[raw.Index()])
                 {
                     handler(raw);
                 }
@@ -94,23 +170,37 @@ public:
             impl.Recycle();
         }
 
+        /**
+         * @brief Handle messages of type T.
+         *
+         * @param handler taking const T&, os::shared_ptr<const T> or nothing. A generic (auto)
+         * handler gets the shared_ptr, which is allocated for small trivially copyable
+         * messages: prefer const T& for these.
+         */
         template <typename T>
         Drainer& On(auto handler)
         {
             using Handler = decltype(handler);
-            static_assert(std::is_invocable_v<Handler, os::shared_ptr<const T>> ||
-                              std::is_invocable_v<Handler>,
+            constexpr auto kTakesNothing = std::is_invocable_v<Handler>;
+            constexpr auto kTakesShared = std::is_invocable_v<Handler, os::shared_ptr<const T>>;
+            // Short-circuit, so that a generic handler isn't instantiated with const T&
+            static_assert(std::disjunction_v<std::bool_constant<kTakesNothing || kTakesShared>,
+                                             std::is_invocable<Handler, const T&>>,
                           "The handler must take the message, or nothing");
 
             m_handlers[detail::IndexOfImpl<T, Messages>::Get()] =
                 [h = std::move(handler)](const detail::RawEnvelope& raw) {
-                    if constexpr (std::is_invocable_v<Handler, os::shared_ptr<const T>>)
+                    if constexpr (kTakesNothing)
                     {
-                        h(os::static_pointer_cast<const T>(raw.message));
+                        h();
+                    }
+                    else if constexpr (kTakesShared)
+                    {
+                        h(raw.Shared<T>());
                     }
                     else
                     {
-                        h();
+                        h(raw.Get<T>());
                     }
                 };
             return *this;
@@ -192,15 +282,15 @@ public:
     /**
      * @brief Broadcast a message to all subscribers of it.
      *
-     * Not callable from an ISR (allocates and locks).
+     * Small trivially copyable messages are sent by value, others are allocated once. Not
+     * callable from an ISR (locks, and might allocate).
      */
     template <typename MessageType>
     void Send(MessageType message)
     {
         constexpr auto index = IndexOf<MessageType>();
 
-        // A single allocation, freed when the last receiver has dropped it
-        os::shared_ptr<const void> p = os::make_shared<const MessageType>(std::move(message));
+        const auto envelope = detail::RawEnvelope::Create(index, std::move(message));
         etl::vector<os::shared_ptr<detail::MailboxImpl>, kMaxSubscribersPerMessage> receivers;
 
         // Lock context
@@ -210,7 +300,7 @@ public:
             // Push with the lock held, so that all mailboxes see the same order
             for (const auto& mailbox : m_subscribers[index])
             {
-                mailbox->Push({index, p});
+                mailbox->Push(envelope);
                 receivers.push_back(mailbox);
             }
         }
