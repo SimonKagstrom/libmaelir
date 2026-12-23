@@ -17,13 +17,25 @@ add_subdirectory(libmaelir_target_unittest)
 
 add_library(libmaelir_target ALIAS libmaelir_target_unittest)
 
-# Only the common and GadgetBridge state and messages. When built from an application's
+# The parameters for test_application_state.cc. Applications add it to the base of their unittest
+# state
+declare_application_state(libmaelir_unittest_parameters
+    FILES
+        unittest_parameters.yml
+)
+target_include_directories(libmaelir_unittest_parameters
+INTERFACE
+    include
+)
+
+# Only the common, GadgetBridge and test state and messages. When built from an application's
 # unittests, the application's (which must include these) are used instead
 if(NOT TARGET generated_application_state)
     generate_application_state(libmaelir_unittest_application_state
         BASE
             libmaelir_application_state
             libmaelir_gadget_bridge_application_state
+            libmaelir_unittest_parameters
     )
     add_library(generated_application_state ALIAS libmaelir_unittest_application_state)
 endif()
@@ -43,6 +55,7 @@ add_executable(unittest_libmaelir
     gadget_bridge/test_gadget_bridge_notifications.cc
     gadget_bridge/test_gadget_bridge_weather.cc
     test_active_time_recorder.cc
+    test_application_state.cc
     test_ble_connection.cc
     test_brightness_controller.cc
     test_calendar.cc
@@ -70,6 +83,7 @@ add_executable(unittest_libmaelir
 )
 
 target_link_libraries(unittest_libmaelir
+    application_state
     base_thread
     ble_connection
     brightness_controller

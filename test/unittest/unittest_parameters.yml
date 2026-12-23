@@ -1,0 +1,79 @@
+# Parameters for test_application_state.cc. Also in the applications' unittest state, so the
+# top-level names are prefixed to not collide with theirs
+cpp_includes:
+  - "copy_counted.hh"
+
+parameters:
+  test_speed:
+    type: uint8_t
+
+  test_temperature:
+    type: uint8_t
+
+  test_millivolts:
+    type: uint16_t
+
+  test_flag:
+    type: bool
+
+  test_street:
+    type: std::string
+
+  test_only_as_a_parameter:
+    type: bool
+
+  # Counts its copies, to test that the application state doesn't copy values needlessly
+  test_copy_counted:
+    type: struct CopyCounted
+
+  test_group:
+    number:
+      type: uint16_t
+
+    text:
+      type: std::string
+
+    counted:
+      type: struct CopyCounted
+
+    # The same name as outside the group
+    test_speed:
+      type: uint32_t
+
+    only_as_a_parameter:
+      type: bool
+
+    # A parameter with an unfortunate name
+    type:
+      type: bool
+
+    nested:
+      flag:
+        type: bool
+
+    # Related parameters, for the demo in test_application_state.cc
+    server:
+      url:
+        type: std::string
+
+      id:
+        type: std::string
+
+application_state:
+  test_speed: 0
+  test_temperature: 0
+  test_millivolts: 0
+  test_flag: false
+  test_street: ""
+  test_copy_counted: {}
+  test_group:
+    number: 17
+    text: "default"
+    counted: {}
+    test_speed: 70000
+    type: true
+    nested:
+      flag: true
+    server:
+      url: ""
+      id: ""
