@@ -11,16 +11,16 @@ public:
 
     void Commit() final;
     void EraseAll() final;
-    void EraseKey(const char* key) final;
+    void EraseKey(uint32_t key) final;
 
 private:
-    std::optional<uint32_t> GetUint32_t(const char* key) final;
-    void SetUint32_t(const char* key, uint32_t value) final;
-    std::optional<std::string> GetString(const char* key) final;
-    void SetString(const char* key, const std::string_view value) final;
+    std::optional<uint32_t> GetUint32_t(uint32_t key) final;
+    void SetUint32_t(uint32_t key, uint32_t value) final;
+    std::optional<std::string> GetString(uint32_t key) final;
+    void SetString(uint32_t key, const std::string_view value) final;
 
 
     const std::string m_file_name;
-    std::map<std::string, uint32_t> m_storage_cache;
-    std::map<std::string, std::string> m_storage_cache_string;
+    std::map<uint32_t, uint32_t> m_storage_cache;
+    std::map<uint32_t, std::string> m_storage_cache_string;
 };

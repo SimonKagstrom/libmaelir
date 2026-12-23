@@ -10,13 +10,19 @@
 namespace hal
 {
 
+/**
+ * @brief Non-volatile storage of small values, by key
+ *
+ * The keys are numbers, e.g., the kNameHash of a persistent application state parameter, or a
+ * character ('M') for short keys
+ */
 class INvm
 {
 public:
     virtual ~INvm() = default;
 
     template <typename T>
-    std::optional<T> Get(const char* key)
+    std::optional<T> Get(uint32_t key)
     {
         if constexpr (std::is_same_v<T, std::string>)
         {
@@ -42,7 +48,7 @@ public:
     }
 
     template <typename T>
-    void Set(const char* key, const T& value)
+    void Set(uint32_t key, const T& value)
     {
         if constexpr (std::is_same_v<T, std::string>)
         {
@@ -62,18 +68,19 @@ public:
         }
     }
 
+    /** Make the written values persistent. Some implementations write directly, and do nothing */
     virtual void Commit() = 0;
 
     virtual void EraseAll() = 0;
 
-    virtual void EraseKey(const char* key) = 0;
+    virtual void EraseKey(uint32_t key) = 0;
 
 protected:
-    virtual std::optional<uint32_t> GetUint32_t(const char* key) = 0;
-    virtual void SetUint32_t(const char* key, uint32_t value) = 0;
+    virtual std::optional<uint32_t> GetUint32_t(uint32_t key) = 0;
+    virtual void SetUint32_t(uint32_t key, uint32_t value) = 0;
 
-    virtual std::optional<std::string> GetString(const char* key) = 0;
-    virtual void SetString(const char* key, const std::string_view value) = 0;
+    virtual std::optional<std::string> GetString(uint32_t key) = 0;
+    virtual void SetString(uint32_t key, const std::string_view value) = 0;
 };
 
 } // namespace hal

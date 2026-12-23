@@ -69,6 +69,7 @@ add_executable(unittest_libmaelir
     test_json_object.cc
     test_kx022.cc
     test_nmea_parser.cc
+    test_nvm_key_name.cc
     test_opportunistic_scheduler.cc
     test_painter.cc
     test_power_lock.cc

@@ -1,7 +1,10 @@
 #include "nvm_esp32.hh"
 
+#include "nvm_key_name.hh"
+
 #include <nvs_flash.h>
 
+// NVS stores by strings, so the keys are stored by their names (see ToNvmKeyName())
 
 NvmEsp32::NvmEsp32()
 {
@@ -39,16 +42,16 @@ NvmEsp32::EraseAll()
 }
 
 void
-NvmEsp32::EraseKey(const char* key)
+NvmEsp32::EraseKey(uint32_t key)
 {
-    nvs_erase_key(m_handle, key);
+    nvs_erase_key(m_handle, ToNvmKeyName(key).c_str());
 }
 
 std::optional<uint32_t>
-NvmEsp32::GetUint32_t(const char* key)
+NvmEsp32::GetUint32_t(uint32_t key)
 {
     uint32_t value;
-    auto err = nvs_get_u32(m_handle, key, &value);
+    auto err = nvs_get_u32(m_handle, ToNvmKeyName(key).c_str(), &value);
     if (err == ESP_OK)
     {
         return value;
@@ -58,28 +61,29 @@ NvmEsp32::GetUint32_t(const char* key)
 }
 
 void
-NvmEsp32::SetUint32_t(const char* key, uint32_t value)
+NvmEsp32::SetUint32_t(uint32_t key, uint32_t value)
 {
     // Hope for the best and ignore the error
-    nvs_set_u32(m_handle, key, value);
+    nvs_set_u32(m_handle, ToNvmKeyName(key).c_str(), value);
 }
 
 std::optional<std::string>
-NvmEsp32::GetString(const char* key)
+NvmEsp32::GetString(uint32_t key)
 {
+    const auto name = ToNvmKeyName(key);
     size_t required_size = 0;
-    auto err = nvs_get_str(m_handle, key, nullptr, &required_size);
+    auto err = nvs_get_str(m_handle, name.c_str(), nullptr, &required_size);
     if (err == ESP_OK)
     {
         std::string value(required_size, '\0');
-        nvs_get_str(m_handle, key, value.data(), &required_size);
+        nvs_get_str(m_handle, name.c_str(), value.data(), &required_size);
         return value;
     }
     return std::nullopt;
 }
 
 void
-NvmEsp32::SetString(const char* key, const std::string_view value)
+NvmEsp32::SetString(uint32_t key, const std::string_view value)
 {
-    nvs_set_str(m_handle, key, value.data());
+    nvs_set_str(m_handle, ToNvmKeyName(key).c_str(), value.data());
 }
