@@ -12,6 +12,9 @@ namespace AS
 template <class... T>
 struct parameter_list
 {
+    // Itself, so that a list (e.g., AS::persistent_parameters) can be used as a group
+    using parameters = parameter_list<T...>;
+
     // Class<T...>, e.g., parameter_list<AS::speed>::apply_to<Writer> is Writer<AS::speed>
     template <template <class...> class Class>
     using apply_to = Class<T...>;
