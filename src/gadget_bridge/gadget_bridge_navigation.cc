@@ -195,9 +195,9 @@ GadgetBridgeNavigation::Handle(const JsonObject& json)
     auto instr = GetString(json, "instr");
     auto action = GetString(json, "action");
 
-    auto qw = m_state.CheckoutQueuedWriter<AS::navigation::active,
-                                           AS::navigation::next_street,
+    auto qw = m_state.CheckoutQueuedWriter<AS::navigation::next_street,
                                            AS::navigation::distance_to_next,
+                                           AS::navigation::active,
                                            AS::navigation::turn_symbol>();
 
     qw.Set<AS::navigation::active>(true);

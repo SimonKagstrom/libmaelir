@@ -42,10 +42,9 @@ private:
         uint8_t m_button_history {0};
         uint8_t m_history_count {0};
         std::atomic_bool m_state {false};
+        std::atomic_bool m_interrupt {false};
 
         os::TimerHandle m_timer {nullptr};
-
-        std::atomic_bool m_interrupt {false};
     };
 
     void RemoveButton(Button* button);

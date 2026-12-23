@@ -83,11 +83,11 @@ private:
 
     // Built up from the events until a sync. In the input thread
     Sample m_current {};
+    bool m_was_pressed {false};
 
     etl::queue_spsc_atomic<Sample, kMaxSamples> m_samples;
     std::function<void()> m_on_state_changed {[]() { /* NOP */ }};
 
     // In the reader's thread
     etl::vector<hal::ITouch::Data, kMaxSamples> m_touch_data;
-    bool m_was_pressed {false};
 };
