@@ -17,6 +17,23 @@
 #
 # which is accessed as AS::configuration::max_watts. Parameters are independent of others in the
 # group, but AS::configuration can be used in lists of parameters instead of listing all of them.
+#
+# Parameters to store in the NVM are marked with "persistent: true", either on the parameter or
+# on a group:
+#
+#   parameters:
+#     configuration:
+#       persistent: true
+#       max_watts:
+#         type: uint16_t
+#       home_position:
+#         type: struct HomePosition
+#         persistent: false
+#
+# A group's setting is for all of the group (also its subgroups, and where the group is extended
+# in other files), and the closest one wins. Persistent parameters get a kNameHash, the Fnv1aHash()
+# of the name (e.g., "configuration::max_watts"), and are listed in AS::persistent_parameters.
+# They must be in the application state, and of a type INvm can store. The keys must be unique.
 
 # Collect the YAML files of BASE and FILES into OUT_VAR
 function(_collect_application_state_files DEST_LIBRARY OUT_VAR)

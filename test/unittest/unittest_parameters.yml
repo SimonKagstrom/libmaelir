@@ -59,6 +59,28 @@ parameters:
       id:
         type: std::string
 
+  # Stored in the NVM, also what's added in unittest_parameters_extension.yml
+  test_persistent:
+    persistent: true
+
+    number:
+      type: uint16_t
+
+    text:
+      type: std::string
+
+    not_stored:
+      type: uint16_t
+      persistent: false
+
+    nested:
+      flag:
+        type: bool
+
+  test_persistent_speed:
+    type: uint8_t
+    persistent: true
+
 application_state:
   test_speed: 0
   test_temperature: 0
@@ -77,3 +99,10 @@ application_state:
     server:
       url: ""
       id: ""
+  test_persistent:
+    number: 0
+    text: ""
+    not_stored: 0
+    nested:
+      flag: false
+  test_persistent_speed: 0

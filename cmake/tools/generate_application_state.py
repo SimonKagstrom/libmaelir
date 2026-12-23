@@ -43,6 +43,17 @@ def fail(message):
     sys.exit(1)
 
 
+def fnv1a_hash(text):
+    "32-bit FNV-1a, as Fnv1aHash() in fnv1a_hash.hh"
+    value = 2166136261
+
+    for byte in text.encode("utf-8"):
+        value ^= byte
+        value = (value * 16777619) & 0xFFFFFFFF
+
+    return value
+
+
 def is_group(node):
     "Groups have named parameters or groups, while parameters have a type"
     return (
@@ -52,18 +63,36 @@ def is_group(node):
     )
 
 
-def flatten_parameters(node, prefix=""):
-    "Yield the (qualified C++ name, definition) of all parameters, also in groups"
+def check_name(name, prefix):
+    "Fail if a parameter or group name can't be used"
+    # Generated in the parameters and groups
+    if name == "parameters" or (not prefix and name == "persistent_parameters"):
+        fail(f"Reserved name: {prefix}{name}")
+    # Not allowed in C++
+    if prefix and name == prefix.split("::")[-2]:
+        fail(f"Same name as its group: {prefix}{name}")
+
+
+def set_group_persistent(group_persistent, group, value):
+    "The same group can be in several files, but must be persistent in all or none"
+    if group_persistent.setdefault(group, value) != value:
+        fail(f"Both persistent and not: {group}")
+
+
+def flatten_parameters(node, group_persistent, prefix=""):
+    """
+    Yield the (qualified C++ name, definition) of all parameters, also in groups. A group's
+    "persistent: true/false" is put in group_persistent, by the group's name
+    """
     for name, value in node.items():
-        # Generated in the parameters and groups
-        if name == "parameters":
-            fail(f"Reserved name: {prefix}{name}")
-        # Not allowed in C++
-        if prefix and name == prefix.split("::")[-2]:
-            fail(f"Same name as its group: {prefix}{name}")
+        # The group's own, while a parameter with that name is a mapping
+        if prefix and name == "persistent" and isinstance(value, bool):
+            set_group_persistent(group_persistent, prefix[: -len("::")], value)
+            continue
+        check_name(name, prefix)
 
         if is_group(value):
-            yield from flatten_parameters(value, f"{prefix}{name}::")
+            yield from flatten_parameters(value, group_persistent, f"{prefix}{name}::")
         else:
             yield f"{prefix}{name}", value
 
@@ -128,7 +157,7 @@ def create_groups(parameters):
 class Parameter:
     "A parameter"
 
-    def __init__(self, name, type):
+    def __init__(self, name, type, persistent=None):
         # With the groups, e.g., configuration::max_watts
         self.name = name
         # Without the groups
@@ -139,10 +168,12 @@ class Parameter:
         self.type = type
         self.return_type = ""
         self.is_atomic = type in type_size_mapping.keys()
+        # Stored in the NVM, by the hash of the name. None if inherited from the groups
+        self.persistent = persistent
+        self.name_hash = fnv1a_hash(name)
 
         if self.type.startswith("enum"):
             self.is_atomic = True
-
 
         if self.type.startswith("struct"):
             self.type = self.type[len("struct") :].strip()
@@ -156,7 +187,42 @@ class Parameter:
             "type": self.type,
             "return_type": self.return_type,
             "is_atomic": self.is_atomic,
+            "persistent": self.persistent,
+            "name_hash": f"0x{self.name_hash:08x}",
         }
+
+
+def resolve_persistent(parameters, group_persistent):
+    "Parameters without their own persistent get the one of the closest group which has it"
+    for param in parameters.values():
+        if param.persistent is not None:
+            continue
+
+        groups = param.name.split("::")[:-1]
+        param.persistent = False
+        while groups:
+            group = "::".join(groups)
+            if group in group_persistent:
+                param.persistent = group_persistent[group]
+                break
+            groups.pop()
+
+
+def check_persistent(parameters):
+    "Persistent parameters must be storable by INvm and in the application state, with unique keys"
+    keys = {}
+
+    for param in parameters.values():
+        if not param.persistent:
+            continue
+        if not (param.is_atomic or param.type == "std::string"):
+            fail(f"{param.name} is persistent, but {param.type} can't be stored")
+        if param.is_orphan:
+            fail(f"{param.name} is persistent, but not in the application state")
+        if param.name_hash in keys:
+            fail(f"{param.name} and {keys[param.name_hash]} have the same name hash")
+
+        keys[param.name_hash] = param.name
 
 
 class ApplicationStateParameter:
@@ -262,6 +328,8 @@ if __name__ == "__main__":
     os.makedirs(output_directory, exist_ok=True)
 
     parameters = {}
+    # For all of the group, also when it's extended in other files
+    group_persistent = {}
     cpp_includes = []
     application_state_raw = []
 
@@ -274,11 +342,14 @@ if __name__ == "__main__":
                 print(f"Invalid parameters setup in {input_file}: expected mapping")
                 sys.exit(1)
 
-            for name, param in flatten_parameters(data["parameters"]):
+            for name, param in flatten_parameters(data["parameters"], group_persistent):
                 if not isinstance(param, dict) or "type" not in param:
                     print(f"Invalid parameter setup in {input_file}: {name}")
                     sys.exit(1)
-                parameters[name] = Parameter(name, param["type"])
+                persistent = param.get("persistent")
+                if persistent is not None and not isinstance(persistent, bool):
+                    fail(f"Invalid persistent in {input_file}: {name}")
+                parameters[name] = Parameter(name, param["type"], persistent)
 
         if "cpp_includes" in data:
             for include in data["cpp_includes"]:
@@ -308,6 +379,9 @@ if __name__ == "__main__":
     ]
     for param in orphans:
         param.is_orphan = True
+
+    resolve_persistent(parameters, group_persistent)
+    check_persistent(parameters)
 
     # Sort the application state by alignment (largest first)
     application_state.sort(

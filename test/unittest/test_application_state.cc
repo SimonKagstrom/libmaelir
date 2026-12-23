@@ -1,10 +1,21 @@
 #include "application_state.hh"
+#include "fnv1a_hash.hh"
 #include "mock_debug_assert.hh"
 #include "semaphore.hh"
 #include "test.hh"
 
 namespace
 {
+
+template <typename T>
+concept HasNameHash = requires { T::kNameHash; };
+
+template <typename T, typename... P>
+consteval bool
+Contains(AS::parameter_list<P...>)
+{
+    return (std::is_same_v<T, P> || ...);
+}
 
 class CountingNotifier : public IEventNotifier
 {
@@ -1310,6 +1321,72 @@ TEST_CASE("A demo of the application state functionality")
                  */
                 app_state.Get<AS::test_only_as_a_parameter>();
             }
+        }
+    }
+}
+
+TEST_CASE("Persistent parameters have hashes of their names")
+{
+    using Persistent = AS::test_persistent;
+
+    // Known FNV-1a values, since the generator has its own implementation
+    static_assert(Fnv1aHash("a") == 0xe40c292c);
+    static_assert(Fnv1aHash("foobar") == 0xbf9cf968);
+
+    GIVEN("parameters in a persistent group")
+    {
+        THEN("they have hashes, also in subgroups and when added in other files")
+        {
+            static_assert(Persistent::number::kNameHash == Fnv1aHash("test_persistent::number"));
+            static_assert(Persistent::text::kNameHash == Fnv1aHash("test_persistent::text"));
+            static_assert(Persistent::nested::flag::kNameHash ==
+                          Fnv1aHash("test_persistent::nested::flag"));
+            static_assert(Persistent::extended::kNameHash ==
+                          Fnv1aHash("test_persistent::extended"));
+        }
+        AND_THEN("they are in the list of persistent parameters")
+        {
+            static_assert(Contains<Persistent::number>(AS::persistent_parameters {}));
+            static_assert(Contains<Persistent::text>(AS::persistent_parameters {}));
+            static_assert(Contains<Persistent::nested::flag>(AS::persistent_parameters {}));
+            static_assert(Contains<Persistent::extended>(AS::persistent_parameters {}));
+        }
+        AND_THEN("a parameter can opt out")
+        {
+            static_assert(!HasNameHash<Persistent::not_stored>);
+            static_assert(!Contains<Persistent::not_stored>(AS::persistent_parameters {}));
+        }
+    }
+
+    GIVEN("a parameter which is persistent by itself")
+    {
+        THEN("it has a hash, and is in the list")
+        {
+            static_assert(AS::test_persistent_speed::kNameHash ==
+                          Fnv1aHash("test_persistent_speed"));
+            static_assert(Contains<AS::test_persistent_speed>(AS::persistent_parameters {}));
+        }
+    }
+
+    GIVEN("other parameters")
+    {
+        THEN("they have no hash, and aren't in the list")
+        {
+            static_assert(!HasNameHash<AS::test_speed>);
+            static_assert(!HasNameHash<AS::test_group::number>);
+            static_assert(!Contains<AS::test_speed>(AS::persistent_parameters {}));
+        }
+    }
+
+    GIVEN("persistent parameters in the application state")
+    {
+        ApplicationState app_state;
+
+        THEN("they are used as any other")
+        {
+            app_state.Set<Persistent::number>(18);
+            REQUIRE(app_state.Get<Persistent::number>() == 18);
+            REQUIRE(*app_state.Get<Persistent::text>() == "");
         }
     }
 }

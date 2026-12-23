@@ -22,6 +22,7 @@ add_library(libmaelir_target ALIAS libmaelir_target_unittest)
 declare_application_state(libmaelir_unittest_parameters
     FILES
         unittest_parameters.yml
+        unittest_parameters_extension.yml
 )
 target_include_directories(libmaelir_unittest_parameters
 INTERFACE

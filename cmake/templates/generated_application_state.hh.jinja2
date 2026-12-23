@@ -32,7 +32,10 @@ struct {{ parameter.leaf }}
     {
         return {{ parameter.is_atomic|lower }};
     }
-
+{% if parameter.persistent %}
+    // Fnv1aHash("{{ parameter.name }}"), e.g., the key in the NVM
+    static constexpr uint32_t kNameHash = {{ parameter.name_hash }}u;
+{% endif %}
     using parameters = parameter_list<struct {{ parameter.leaf }}>;
 };
 {% endfor %}
@@ -51,6 +54,13 @@ using parameters = parameter_list<
 {%- endmacro %}
 
 {{ emit_group(root) }}
+
+// The parameters which are stored in the NVM, e.g., by their kNameHash
+using persistent_parameters = parameter_list<
+    {%- for parameter in parameters if parameter.persistent %}
+    struct {{ parameter.name }}{{ ',' if not loop.last else '' }}
+    {%- endfor %}
+>;
 
 {% for parameter in parameters %}
 template<>

@@ -1,0 +1,9 @@
+# Extends a group from unittest_parameters.yml, which makes it persistent
+parameters:
+  test_persistent:
+    extended:
+      type: uint8_t
+
+application_state:
+  test_persistent:
+    extended: 0
