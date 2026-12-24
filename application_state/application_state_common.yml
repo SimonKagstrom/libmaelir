@@ -7,11 +7,13 @@ application_state:
   bluetooth:
     enabled: true
     connected: false
-  gps_status: GpsStatus::kSilent
+  gps:
+    enabled: false
+    status: GpsStatus::kSilent
+    utc: 0
   position: {}
   ota_update_active: false
   clock: 0
-  gps_utc: 0
   timezone: 0
   battery:
     soc: 0

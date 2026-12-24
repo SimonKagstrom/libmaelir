@@ -5,7 +5,7 @@
 ClockHandler::ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>& post_office)
     : m_state(state)
     , m_mailbox(post_office.Subscribe<MSG::network_time>(*this))
-    , m_state_listener(m_state.AttachListener<AS::gps_utc, AS::night_mode>(*this))
+    , m_state_listener(m_state.AttachListener<AS::gps::utc, AS::night_mode>(*this))
     , m_state_cache(m_state)
 {
 }
@@ -19,8 +19,8 @@ ClockHandler::OnActivation()
             m_state.Set<AS::timezone>(*time->timezone_minutes);
         }
 
-        if (m_state.Get<AS::gps_status>() != GpsStatus::kPositionValid ||
-            m_state.Get<AS::gps_utc>() == 0)
+        if (m_state.Get<AS::gps::status>() != GpsStatus::kPositionValid ||
+            m_state.Get<AS::gps::utc>() == 0)
         {
             SetTime(time->utc);
             StartTimerTick();
@@ -29,7 +29,7 @@ ClockHandler::OnActivation()
 
     // Only changes, i.e., not a value from a fix which has since been lost
     m_state_cache.Pull()
-        .OnNewValue<AS::gps_utc>([this](auto gps_utc) {
+        .OnNewValue<AS::gps::utc>([this](auto gps_utc) {
             SetTime(gps_utc);
             StartTimerTick();
         })

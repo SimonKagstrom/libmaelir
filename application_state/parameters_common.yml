@@ -18,8 +18,17 @@ parameters:
     connected:
       type: bool
 
-  gps_status:
-    type: enum GpsStatus
+  gps:
+    # Requested on, i.e., the receiver should be powered and searching
+    enabled:
+      type: bool
+
+    status:
+      type: enum GpsStatus
+
+    # From the last GPS fix, in seconds since the epoch, or 0 if there hasn't been one
+    utc:
+      type: uint32_t
 
   demo_mode:
     type: bool
@@ -37,10 +46,6 @@ parameters:
 
   # Seconds since the epoch. Updated once a minute, and when a time is received
   clock:
-    type: uint32_t
-
-  # UTC from the last GPS fix, in seconds since the epoch, or 0 if there hasn't been one.
-  gps_utc:
     type: uint32_t
 
   # Timezone offset from UTC in minutes

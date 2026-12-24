@@ -60,7 +60,7 @@ public:
     void SetGpsFix(const GpsPosition& position)
     {
         state.Set<AS::position>(GpsData {position, 0, 0});
-        state.Set<AS::gps_status>(GpsStatus::kPositionValid);
+        state.Set<AS::gps::status>(GpsStatus::kPositionValid);
     }
 
     ApplicationState state;
@@ -315,7 +315,7 @@ TEST_CASE_FIXTURE(Fixture,
 
         AND_WHEN("the fix is lost")
         {
-            state.Set<AS::gps_status>(GpsStatus::kNoFix);
+            state.Set<AS::gps::status>(GpsStatus::kNoFix);
 
             THEN("the last GPS position is still used")
             {

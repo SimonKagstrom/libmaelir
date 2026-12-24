@@ -39,7 +39,7 @@ GadgetBridgeDevice::HandleGpsActiveRequest()
     // Has GPS
     m_sender.Send(JsonWriter()
                       .Add("t", "gps_power")
-                      .Add("status", m_state.Get<AS::gps_status>() == GpsStatus::kPositionValid)
+                      .Add("status", m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
                       .ToString());
 }
 

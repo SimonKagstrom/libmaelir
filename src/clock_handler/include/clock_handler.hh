@@ -11,8 +11,8 @@
  * Keeps AS::clock (UTC, seconds since the epoch) updated at each minute boundary, and when a
  * time is received. AS::clock stays 0 until a time has been received.
  *
- * The time comes from AS::gps_utc and the network time messages. While there is a fix, the
- * clock follows AS::gps_utc (updated every second), and the network time only sets the
+ * The time comes from AS::gps::utc and the network time messages. While there is a fix, the
+ * clock follows AS::gps::utc (updated every second), and the network time only sets the
  * timezone. Without a fix, or a GPS time, the network time is used, and the clock ticks on its
  * own.
  *
@@ -43,7 +43,7 @@ private:
     os::TimerHandle m_tick_timer;
 
     ListenerCookie m_state_listener;
-    ApplicationState::PartialReadOnlyCache<AS::gps_utc, AS::night_mode> m_state_cache;
+    ApplicationState::PartialReadOnlyCache<AS::gps::utc, AS::night_mode> m_state_cache;
 
     uint32_t m_utc {0};
     // The time stamp of the last update, and the time since then not yet added to m_utc

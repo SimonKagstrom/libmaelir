@@ -36,7 +36,7 @@ public:
     // Like the GPS reader, which does this every second while there is a fix
     void SetGpsTime(uint32_t utc)
     {
-        state.Set<AS::gps_utc>(utc);
+        state.Set<AS::gps::utc>(utc);
         RunLoopWhileReady();
     }
 
@@ -291,7 +291,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
             AND_WHEN("another network time arrives while there is a fix")
             {
-                state.Set<AS::gps_status>(GpsStatus::kPositionValid);
+                state.Set<AS::gps::status>(GpsStatus::kPositionValid);
                 SendTime(kTime + 120, 120);
 
                 THEN("only its timezone is used")
@@ -303,7 +303,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
             AND_WHEN("another network time arrives without a fix")
             {
-                state.Set<AS::gps_status>(GpsStatus::kNoFix);
+                state.Set<AS::gps::status>(GpsStatus::kNoFix);
                 SendTime(kTime + 120, 120);
 
                 THEN("it's used")
@@ -317,7 +317,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
     WHEN("the GPS time comes first, with a fix")
     {
-        state.Set<AS::gps_status>(GpsStatus::kPositionValid);
+        state.Set<AS::gps::status>(GpsStatus::kPositionValid);
         SetGpsTime(kTime);
         SendTime(1000, 120);
 
@@ -329,7 +329,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
         AND_WHEN("the fix is lost, and a network time arrives")
         {
-            state.Set<AS::gps_status>(GpsStatus::kSilent);
+            state.Set<AS::gps::status>(GpsStatus::kSilent);
             SendTime(1000, 60);
 
             THEN("the network time is used")
@@ -340,7 +340,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
 
             AND_WHEN("the fix comes back")
             {
-                state.Set<AS::gps_status>(GpsStatus::kPositionValid);
+                state.Set<AS::gps::status>(GpsStatus::kPositionValid);
                 SetGpsTime(kTime + 5);
 
                 THEN("the GPS time is used again")
@@ -354,7 +354,7 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
     WHEN("there is a valid position, but no GPS time")
     {
         // E.g., demo mode, or a GPS with week rollover dates (which are dropped)
-        state.Set<AS::gps_status>(GpsStatus::kPositionValid);
+        state.Set<AS::gps::status>(GpsStatus::kPositionValid);
         SendTime(kTime, 120);
 
         THEN("the network time is used")

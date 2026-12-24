@@ -52,7 +52,7 @@ BrightnessController::BrightnessController(hal::IDisplayBrightness& display,
     , m_state(state)
     , m_levels(levels)
     , m_state_listener(
-          m_state.AttachListener<AS::gps_status, AS::configuration::brightness_mode>(*this))
+          m_state.AttachListener<AS::gps::status, AS::configuration::brightness_mode>(*this))
     , m_position(fallback_position)
 {
 }
@@ -60,7 +60,7 @@ BrightnessController::BrightnessController(hal::IDisplayBrightness& display,
 std::optional<milliseconds>
 BrightnessController::OnActivation()
 {
-    if (m_state.Get<AS::gps_status>() == GpsStatus::kPositionValid)
+    if (m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
     {
         // Kept also when the fix is lost
         m_position = m_state.Get<AS::position>()->position;
