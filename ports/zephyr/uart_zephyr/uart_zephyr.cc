@@ -8,11 +8,14 @@ namespace
 
 // Inactivity after which received data is passed on, before the DMA buffer is full
 constexpr auto kRxIdleTimeout = 5ms;
+// Normally within a few characters
+constexpr auto kRxStopTimeout = 100ms;
 
 } // namespace
 
-UartZephyr::UartZephyr(const device* uart)
+UartZephyr::UartZephyr(const device* uart, size_t dma_buffer_size)
     : m_uart(uart)
+    , m_dma_buffers {std::vector<uint8_t>(dma_buffer_size), std::vector<uint8_t>(dma_buffer_size)}
 {
     uart_callback_set(
         m_uart,
@@ -20,7 +23,45 @@ UartZephyr::UartZephyr(const device* uart)
             static_cast<UartZephyr*>(user_data)->OnEvent(*event);
         },
         static_cast<void*>(this));
+}
+
+void
+UartZephyr::Suspend()
+{
+    if (!m_resumed.exchange(false))
+    {
+        return;
+    }
+
+    // Fails if the reception just stopped by itself, e.g., on an error
+    if (uart_rx_disable(m_uart) == 0)
+    {
+        m_rx_stopped.try_acquire_for(kRxStopTimeout);
+    }
+}
+
+void
+UartZephyr::Resume()
+{
+    if (m_resumed)
+    {
+        return;
+    }
+
+    // The reception is stopped, so nothing else uses these
+    m_rx_stopped.try_acquire();
+    m_rx_queue.clear();
+
+    m_resumed = true;
     StartReceive();
+}
+
+ListenerCookie
+UartZephyr::AttachRxListener(IEventNotifier& notifier)
+{
+    m_rx_notifier = &notifier;
+
+    return ListenerCookie([this]() { m_rx_notifier = nullptr; });
 }
 
 void
@@ -59,9 +100,10 @@ void
 UartZephyr::StartReceive()
 {
     m_current_dma_buffer = 0;
+    auto& buffer = m_dma_buffers[m_current_dma_buffer];
     uart_rx_enable(m_uart,
-                   m_dma_buffers[m_current_dma_buffer].data(),
-                   kDmaBufferSize,
+                   buffer.data(),
+                   buffer.size(),
                    std::chrono::microseconds(kRxIdleTimeout).count());
 }
 
@@ -84,17 +126,30 @@ UartZephyr::OnEvent(const uart_event& event)
             }
         }
         m_rx_available.release_from_isr();
+        if (auto notifier = m_rx_notifier.load())
+        {
+            notifier->NotifyFromIsr();
+        }
         break;
 
-    case UART_RX_BUF_REQUEST:
+    case UART_RX_BUF_REQUEST: {
         // The other buffer is done by now
         m_current_dma_buffer ^= 1;
-        uart_rx_buf_rsp(m_uart, m_dma_buffers[m_current_dma_buffer].data(), kDmaBufferSize);
+        auto& buffer = m_dma_buffers[m_current_dma_buffer];
+        uart_rx_buf_rsp(m_uart, buffer.data(), buffer.size());
         break;
+    }
 
     case UART_RX_DISABLED:
-        // E.g., after a framing error
-        StartReceive();
+        if (m_resumed)
+        {
+            // E.g., after a framing error
+            StartReceive();
+        }
+        else
+        {
+            m_rx_stopped.release_from_isr();
+        }
         break;
 
     default:

@@ -12,6 +12,8 @@ public:
 private:
     void Write(std::span<const uint8_t> data) final;
     std::span<uint8_t> Read(std::span<uint8_t> data, milliseconds timeout) final;
+    // Uses the select() callback of the UART driver, so not together with select()
+    ListenerCookie AttachRxListener(IEventNotifier& notifier) final;
 
     const uart_port_t m_port_number;
 };
