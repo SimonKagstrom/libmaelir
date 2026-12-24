@@ -65,31 +65,8 @@ NvmZephyr::EraseKey(uint32_t key)
     }
 }
 
-std::optional<uint32_t>
-NvmZephyr::GetUint32_t(uint32_t key)
-{
-    uint32_t value = 0;
-
-    if (m_mounted && zms_read(&m_fs, key, &value, sizeof(value)) == sizeof(value))
-    {
-        return value;
-    }
-
-    return std::nullopt;
-}
-
-void
-NvmZephyr::SetUint32_t(uint32_t key, uint32_t value)
-{
-    if (m_mounted)
-    {
-        // As in the other implementations, errors (e.g., a full partition) are ignored
-        zms_write(&m_fs, key, &value, sizeof(value));
-    }
-}
-
-std::optional<std::string>
-NvmZephyr::GetString(uint32_t key)
+std::optional<size_t>
+NvmZephyr::GetBlob(uint32_t key, std::span<uint8_t> data)
 {
     if (!m_mounted)
     {
@@ -102,29 +79,21 @@ NvmZephyr::GetString(uint32_t key)
         return std::nullopt;
     }
 
-    std::string value(length, '\0');
-    if (zms_read(&m_fs, key, value.data(), value.size()) != length)
+    const auto size = static_cast<size_t>(length);
+    if (size <= data.size() && zms_read(&m_fs, key, data.data(), size) != length)
     {
         return std::nullopt;
     }
 
-    // Stored with the terminating NUL, see SetString()
-    if (value.back() == '\0')
-    {
-        value.pop_back();
-    }
-
-    return value;
+    return size;
 }
 
 void
-NvmZephyr::SetString(uint32_t key, const std::string_view value)
+NvmZephyr::SetBlob(uint32_t key, std::span<const uint8_t> data)
 {
     if (m_mounted)
     {
-        // With the NUL, since an empty write deletes the entry
-        const std::string terminated(value);
-
-        zms_write(&m_fs, key, terminated.c_str(), terminated.size() + 1);
+        // As in the other implementations, errors (e.g., a full partition) are ignored
+        zms_write(&m_fs, key, data.data(), data.size());
     }
 }

@@ -14,10 +14,10 @@ public:
     void EraseKey(uint32_t key) final;
 
 private:
-    std::optional<uint32_t> GetUint32_t(uint32_t key) final;
-    void SetUint32_t(uint32_t key, uint32_t value) final;
-    std::optional<std::string> GetString(uint32_t key) final;
-    void SetString(uint32_t key, const std::string_view value) final;
+    std::optional<size_t> GetBlob(uint32_t key, std::span<uint8_t> data) final;
+    void SetBlob(uint32_t key, std::span<const uint8_t> data) final;
+    // From before everything was stored as blobs
+    std::optional<size_t> GetLegacy(const char* name, std::span<uint8_t> data);
     esp_err_t Open();
 
     nvs_handle_t m_handle;

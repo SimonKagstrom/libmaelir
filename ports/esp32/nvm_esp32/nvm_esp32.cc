@@ -2,6 +2,7 @@
 
 #include "nvm_key_name.hh"
 
+#include <cstring>
 #include <nvs_flash.h>
 
 // NVS stores by strings, so the keys are stored by their names (see ToNvmKeyName())
@@ -44,46 +45,64 @@ NvmEsp32::EraseAll()
 void
 NvmEsp32::EraseKey(uint32_t key)
 {
-    nvs_erase_key(m_handle, ToNvmKeyName(key).c_str());
-}
-
-std::optional<uint32_t>
-NvmEsp32::GetUint32_t(uint32_t key)
-{
-    uint32_t value;
-    auto err = nvs_get_u32(m_handle, ToNvmKeyName(key).c_str(), &value);
-    if (err == ESP_OK)
+    // Until none is left, since a legacy value can be there along with the blob
+    const auto name = ToNvmKeyName(key);
+    while (nvs_erase_key(m_handle, name.c_str()) == ESP_OK)
     {
-        return value;
     }
-
-    return std::nullopt;
 }
 
-void
-NvmEsp32::SetUint32_t(uint32_t key, uint32_t value)
-{
-    // Hope for the best and ignore the error
-    nvs_set_u32(m_handle, ToNvmKeyName(key).c_str(), value);
-}
-
-std::optional<std::string>
-NvmEsp32::GetString(uint32_t key)
+std::optional<size_t>
+NvmEsp32::GetBlob(uint32_t key, std::span<uint8_t> data)
 {
     const auto name = ToNvmKeyName(key);
-    size_t required_size = 0;
-    auto err = nvs_get_str(m_handle, name.c_str(), nullptr, &required_size);
-    if (err == ESP_OK)
+
+    size_t size = 0;
+    if (nvs_get_blob(m_handle, name.c_str(), nullptr, &size) != ESP_OK)
     {
-        std::string value(required_size, '\0');
-        nvs_get_str(m_handle, name.c_str(), value.data(), &required_size);
-        return value;
+        return GetLegacy(name.c_str(), data);
     }
-    return std::nullopt;
+
+    if (size <= data.size() && nvs_get_blob(m_handle, name.c_str(), data.data(), &size) != ESP_OK)
+    {
+        return std::nullopt;
+    }
+
+    return size;
+}
+
+std::optional<size_t>
+NvmEsp32::GetLegacy(const char* name, std::span<uint8_t> data)
+{
+    // As INvm stores them: 4 bytes, and strings with the NUL
+    uint32_t value;
+    if (nvs_get_u32(m_handle, name, &value) == ESP_OK)
+    {
+        if (data.size() >= sizeof(value))
+        {
+            memcpy(data.data(), &value, sizeof(value));
+        }
+
+        return sizeof(value);
+    }
+
+    size_t size = 0;
+    if (nvs_get_str(m_handle, name, nullptr, &size) != ESP_OK)
+    {
+        return std::nullopt;
+    }
+    if (size <= data.size() &&
+        nvs_get_str(m_handle, name, reinterpret_cast<char*>(data.data()), &size) != ESP_OK)
+    {
+        return std::nullopt;
+    }
+
+    return size;
 }
 
 void
-NvmEsp32::SetString(uint32_t key, const std::string_view value)
+NvmEsp32::SetBlob(uint32_t key, std::span<const uint8_t> data)
 {
-    nvs_set_str(m_handle, ToNvmKeyName(key).c_str(), value.data());
+    // Hope for the best and ignore the error. A legacy value with the key is shadowed by this
+    nvs_set_blob(m_handle, ToNvmKeyName(key).c_str(), data.data(), data.size());
 }

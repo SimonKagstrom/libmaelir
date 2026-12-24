@@ -3,7 +3,13 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
+/**
+ * @brief INvm in a text file, with name:value lines (see ToNvmKeyName())
+ *
+ * The values are numbers (4 bytes), strings (with the NUL), or hex after a '#' (the rest)
+ */
 class NvmHost : public hal::INvm
 {
 public:
@@ -14,13 +20,9 @@ public:
     void EraseKey(uint32_t key) final;
 
 private:
-    std::optional<uint32_t> GetUint32_t(uint32_t key) final;
-    void SetUint32_t(uint32_t key, uint32_t value) final;
-    std::optional<std::string> GetString(uint32_t key) final;
-    void SetString(uint32_t key, const std::string_view value) final;
-
+    std::optional<size_t> GetBlob(uint32_t key, std::span<uint8_t> data) final;
+    void SetBlob(uint32_t key, std::span<const uint8_t> data) final;
 
     const std::string m_file_name;
-    std::map<uint32_t, uint32_t> m_storage_cache;
-    std::map<uint32_t, std::string> m_storage_cache_string;
+    std::map<uint32_t, std::vector<uint8_t>> m_storage_cache;
 };

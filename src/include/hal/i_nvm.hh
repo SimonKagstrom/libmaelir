@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -15,6 +16,12 @@ namespace hal
  *
  * The keys are numbers, e.g., the kNameHash of a persistent application state parameter, or a
  * character ('M') for short keys
+ *
+ * Implementations store blobs, and the values are stored as:
+ * - Up to 4 bytes (bool, enums, uint32_t, ...): 4 bytes, as a uint32_t
+ * - Strings: the characters, and a terminating NUL
+ * - Other trivially copyable types (structs): their bytes. They're only read back with the same
+ *   size, so a changed struct reads as missing
  */
 class INvm
 {
@@ -28,13 +35,12 @@ public:
         {
             return GetString(key);
         }
-        else
+        else if constexpr (sizeof(T) <= sizeof(uint32_t))
         {
-            static_assert(sizeof(T) <= sizeof(uint32_t), "T must fit in a uint32_t");
             static_assert(std::is_trivially_copyable_v<T>,
                           "T must be trivially copyable for INvm::Get");
 
-            if (auto raw = GetUint32_t(key); raw)
+            if (auto raw = GetExactly<uint32_t>(key); raw)
             {
                 T value = {};
 
@@ -45,6 +51,10 @@ public:
 
             return std::nullopt;
         }
+        else
+        {
+            return GetExactly<T>(key);
+        }
     }
 
     template <typename T>
@@ -54,9 +64,8 @@ public:
         {
             SetString(key, value);
         }
-        else
+        else if constexpr (sizeof(T) <= sizeof(uint32_t))
         {
-            static_assert(sizeof(T) <= sizeof(uint32_t), "T must fit in a uint32_t");
             static_assert(std::is_trivially_copyable_v<T>,
                           "T must be trivially copyable for INvm::Set");
 
@@ -64,7 +73,11 @@ public:
 
             memcpy(&raw, &value, sizeof(T));
 
-            SetUint32_t(key, raw);
+            SetExactly(key, raw);
+        }
+        else
+        {
+            SetExactly(key, value);
         }
     }
 
@@ -76,11 +89,75 @@ public:
     virtual void EraseKey(uint32_t key) = 0;
 
 protected:
-    virtual std::optional<uint32_t> GetUint32_t(uint32_t key) = 0;
-    virtual void SetUint32_t(uint32_t key, uint32_t value) = 0;
+    /**
+     * @brief Read the value of a key
+     *
+     * @param data where to read it, or empty to only get the size
+     *
+     * @return the size of the value, or nullopt if there is none. It's only read if it fits in
+     * @a data
+     */
+    virtual std::optional<size_t> GetBlob(uint32_t key, std::span<uint8_t> data) = 0;
 
-    virtual std::optional<std::string> GetString(uint32_t key) = 0;
-    virtual void SetString(uint32_t key, const std::string_view value) = 0;
+    /** Store the value of a key, which isn't empty */
+    virtual void SetBlob(uint32_t key, std::span<const uint8_t> data) = 0;
+
+private:
+    template <typename T>
+    std::optional<T> GetExactly(uint32_t key)
+    {
+        static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable for INvm");
+
+        T value;
+        if (GetBlob(key, std::span(reinterpret_cast<uint8_t*>(&value), sizeof(T))) == sizeof(T))
+        {
+            return value;
+        }
+
+        return std::nullopt;
+    }
+
+    template <typename T>
+    void SetExactly(uint32_t key, const T& value)
+    {
+        static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable for INvm");
+
+        SetBlob(key, std::span(reinterpret_cast<const uint8_t*>(&value), sizeof(T)));
+    }
+
+    std::optional<std::string> GetString(uint32_t key)
+    {
+        const auto size = GetBlob(key, {});
+        if (!size || *size == 0)
+        {
+            return std::nullopt;
+        }
+
+        std::string value(*size, '\0');
+        if (GetBlob(key, std::span(reinterpret_cast<uint8_t*>(value.data()), value.size())) !=
+            value.size())
+        {
+            return std::nullopt;
+        }
+
+        // Stored with the terminating NUL, see SetString()
+        if (value.back() == '\0')
+        {
+            value.pop_back();
+        }
+
+        return value;
+    }
+
+    void SetString(uint32_t key, std::string_view value)
+    {
+        // With the NUL, so that empty strings aren't empty values
+        std::string terminated(value);
+
+        SetBlob(
+            key,
+            std::span(reinterpret_cast<const uint8_t*>(terminated.c_str()), terminated.size() + 1));
+    }
 };
 
 } // namespace hal

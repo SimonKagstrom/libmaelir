@@ -46,6 +46,11 @@ endif()
 
 generate_state_machine(lamp_state_machine_base lamp_state_machine.md)
 
+# Also tests INvm, which it implements. Plain C++, so it builds here too
+if(NOT TARGET nvm_host)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../ports/qt/nvm_host nvm_host)
+endif()
+
 add_executable(unittest_libmaelir
     main.cc
     gadget_bridge/test_gadget_bridge.cc
@@ -69,6 +74,7 @@ add_executable(unittest_libmaelir
     test_json_object.cc
     test_kx022.cc
     test_nmea_parser.cc
+    test_nvm_host.cc
     test_nvm_key_name.cc
     test_opportunistic_scheduler.cc
     test_painter.cc
@@ -101,6 +107,7 @@ target_link_libraries(unittest_libmaelir
     lamp_state_machine_base
     mock_filesystem
     nmea_parser
+    nvm_host
     opportunistic_semaphore
     os_unittest
     painter

@@ -10,8 +10,6 @@ public:
     MAKE_MOCK0(Commit, void(), override);
     MAKE_MOCK0(EraseAll, void(), override);
     MAKE_MOCK1(EraseKey, void(uint32_t key), override);
-    MAKE_MOCK1(GetUint32_t, std::optional<uint32_t>(uint32_t key), override);
-    MAKE_MOCK2(SetUint32_t, void(uint32_t key, uint32_t value), override);
-    MAKE_MOCK1(GetString, std::optional<std::string>(uint32_t key), override);
-    MAKE_MOCK2(SetString, void(uint32_t key, const std::string_view value), override);
+    MAKE_MOCK2(GetBlob, std::optional<size_t>(uint32_t key, std::span<uint8_t> data), override);
+    MAKE_MOCK2(SetBlob, void(uint32_t key, std::span<const uint8_t> data), override);
 };
