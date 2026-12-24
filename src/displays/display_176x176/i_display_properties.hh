@@ -6,14 +6,16 @@
 namespace hal
 {
 
-constexpr auto kDisplayWidth = 176;
-constexpr auto kDisplayHeight = 176;
-constexpr auto kDisplayRotation = Rotation::k0;
-
 constexpr DisplayExtents
 GetDisplayExtents()
 {
-    return {kDisplayWidth, kDisplayHeight};
+    return {.width = 176, .height = 176};
+}
+
+constexpr Rotation
+GetDisplayRotation()
+{
+    return Rotation::k0;
 }
 
 } // namespace hal
