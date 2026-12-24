@@ -178,6 +178,8 @@ class Parameter:
         if self.type.startswith("struct"):
             self.type = self.type[len("struct") :].strip()
             self.return_type = self.type
+        elif self.type.startswith("std::optional<"):
+            self.return_type = self.type
 
     def __dict__(self):
         return {
@@ -215,7 +217,8 @@ def check_persistent(parameters):
     for param in parameters.values():
         if not param.persistent:
             continue
-        if not (param.is_atomic or param.type == "std::string"):
+        # Structs and optionals must be trivially copyable, which INvm checks
+        if not (param.is_atomic or param.type == "std::string" or param.return_type):
             fail(f"{param.name} is persistent, but {param.type} can't be stored")
         if param.is_orphan:
             fail(f"{param.name} is persistent, but not in the application state")
