@@ -88,7 +88,7 @@ protected:
      */
     TimerHandle Defer(std::function<std::optional<milliseconds>()> deferred_job)
     {
-        return m_timer_manager.StartTimer(0ms, deferred_job);
+        return m_timer_manager.Defer(std::move(deferred_job));
     }
 
     auto& GetNotifier()

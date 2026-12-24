@@ -20,6 +20,8 @@ public:
         m_expectations.push_back(NAMED_ALLOW_CALL(*this, OnStartup()));
     }
 
+    using PooledThreadBase::Defer;
+
     MAKE_MOCK0(OnStartup, void(), final);
     MAKE_MOCK0(OnActivation, std::optional<milliseconds>(), final);
 
@@ -298,6 +300,41 @@ TEST_CASE_FIXTURE(Fixture, "a single pooled thread can be removed")
 
 TEST_CASE_FIXTURE(Fixture, "timers are used in a single pooled thread")
 {
+}
+
+TEST_CASE_FIXTURE(Fixture, "a pooled thread can defer a job")
+{
+    auto [p0_up, p0] = CreatePooledThread();
+    auto thread = p0;
+    os::TimerHandle job;
+    auto runs = 0;
+    auto runs_in_activation = -1;
+
+    job_thread->AttachPooledThread(std::move(p0_up));
+
+    auto r0 = NAMED_REQUIRE_CALL(*thread, OnActivation())
+                  .LR_SIDE_EFFECT(job = thread->Defer([&runs]() {
+                      runs++;
+                      return std::nullopt;
+                  }))
+                  .LR_SIDE_EFFECT(runs_in_activation = runs)
+                  .RETURN(std::nullopt);
+    job_thread->Start("job_pool");
+    DoRunLoop();
+    r0 = nullptr;
+
+    THEN("it's run after the activation")
+    {
+        CHECK(runs_in_activation == 0);
+        CHECK(runs == 1);
+    }
+    AND_THEN("the thread is activated again, without running the job")
+    {
+        r0 = NAMED_REQUIRE_CALL(*thread, OnActivation()).RETURN(std::nullopt);
+        DoRunLoop();
+        r0 = nullptr;
+        CHECK(runs == 1);
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "two pooled threads are created")

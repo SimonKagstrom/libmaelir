@@ -47,6 +47,18 @@ protected:
         return m_timer_manager.StartTimer(timeout, on_timeout);
     }
 
+    /**
+     * @brief Defer the execution of a function.
+     *
+     * @param deferred_job the function to execute
+     *
+     * @return a handle to the started job
+     */
+    os::TimerHandle Defer(std::function<std::optional<milliseconds>()> deferred_job)
+    {
+        return m_timer_manager.Defer(std::move(deferred_job));
+    }
+
     void Stop();
 
 private:

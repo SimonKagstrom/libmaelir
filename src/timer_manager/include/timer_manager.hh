@@ -7,6 +7,7 @@
 #include <etl/vector.h>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace os
@@ -47,6 +48,17 @@ public:
     TimerHandle StartTimer(
         milliseconds timeout,
         std::function<std::optional<milliseconds>()> on_timeout = []() { return std::nullopt; });
+
+    /**
+     * @brief Defer the execution of a function to the next Expire(), i.e., a timer without timeout
+     *
+     * @param deferred_job the function to execute. As for timers, return std::nullopt to run once
+     * @return A handle to the job, see StartTimer(). Releasing the handle will cancel the job
+     */
+    TimerHandle Defer(std::function<std::optional<milliseconds>()> deferred_job)
+    {
+        return StartTimer(0ms, std::move(deferred_job));
+    }
 
     std::optional<milliseconds> Expire();
 

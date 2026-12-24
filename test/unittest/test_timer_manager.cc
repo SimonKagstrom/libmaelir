@@ -138,6 +138,42 @@ TEST_CASE_FIXTURE(Fixture, "the timer manager can be filled without adverse effe
     }
 }
 
+TEST_CASE_FIXTURE(Fixture, "a job is deferred to the next expiry")
+{
+    TimerManager manager(m_sem);
+    MockCallback cb;
+
+    // Not called here, since there is no expectation yet
+    auto job = manager.Defer([&cb]() {
+        cb.OnTimeout();
+        return std::nullopt;
+    });
+    REQUIRE(job);
+
+    WHEN("the timers are expired, without any time passing")
+    {
+        REQUIRE_CALL(cb, OnTimeout());
+        manager.Expire();
+
+        THEN("it's run once, and the thread is awoken")
+        {
+            CHECK(job->IsExpired());
+            CHECK(m_sem.try_acquire());
+            CHECK(manager.Expire() == std::nullopt);
+        }
+    }
+
+    WHEN("the handle is released")
+    {
+        job = nullptr;
+
+        THEN("it's never run")
+        {
+            CHECK(manager.Expire() == std::nullopt);
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "a timer can be restarted many times between expiries")
 {
     TimerManager manager(m_sem);
