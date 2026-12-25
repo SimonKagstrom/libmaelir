@@ -1,0 +1,76 @@
+# Application state
+
+The state shared between threads, generated from YAML files. The access is in
+[application_state.hh](include/application_state.hh), and the generation in
+[generate_application_state.cmake](../../cmake/generate_application_state.cmake).
+
+## Composition
+
+An application state can be composed from one or more bases, e.g.,
+
+```cmake
+declare_application_state(common_state FILES parameters_common.yml)
+generate_application_state(my_state BASE common_state FILES parameters.yml application_state.yml)
+```
+
+The base files come before the own files (in the order of the bases), and relative paths are
+from the calling directory. The bases are linked, so their usage requirements (include
+directories etc) come along. They can be defined before or after, since their files are only
+looked up at generate time.
+
+## Groups
+
+Parameters can be grouped (also in several levels) in the YAML files, e.g.,
+
+```yaml
+parameters:                  application_state:
+  configuration:               configuration:
+    max_watts:                   max_watts: 1000
+      type: uint16_t
+```
+
+which is accessed as `AS::configuration::max_watts`. Parameters are independent of others in the
+group, but `AS::configuration` can be used in lists of parameters instead of listing all of them.
+
+## Persistent parameters
+
+Parameters to store in the NVM are marked with `persistent: true`, either on the parameter or on a
+group:
+
+```yaml
+parameters:
+  configuration:
+    persistent: true
+    max_watts:
+      type: uint16_t
+    home_position:
+      type: struct HomePosition
+      persistent: false
+```
+
+A group's setting is for all of the group (also its subgroups, and where the group is extended in
+other files), and the closest one wins. Persistent parameters get a `kNameHash`, the `Fnv1aHash()`
+of the name (e.g., `"configuration::max_watts"`), and are listed in `AS::persistent_parameters`.
+They must be in the application state, and of a type `INvm` can store (also trivially copyable
+structs), or a `std::optional` of one, which is erased from the NVM when empty. The keys must be
+unique.
+
+## In-place parameters
+
+Large parameters, which should neither be copied nor allocated when changed, are marked with
+`in_place: true`:
+
+```yaml
+parameters:
+  track:
+    type: struct Track
+    in_place: true
+```
+
+There's a single instance of these, which is used with a mutex locked, via
+`ApplicationState::LockWritable()` and `LockReadable()`. The type doesn't have to be copyable or
+comparable. They can't be persistent, or of a simple (atomic) type.
+
+It can also be set on a group, as for persistent, where simple types need `in_place: false`. Each
+parameter in the group still has its own mutex, so use a struct for values which should be locked
+together.
