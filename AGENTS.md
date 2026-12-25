@@ -32,6 +32,8 @@ projects, and these rules typically apply to them as well.
 * Enter() and Exit() for each state is where the work should be done
 * The Evaluate() function should in general not do much work, but simply check if the next
   state should be entered. There are exceptions
+* If a state needs its own data, put it in state data (for that state) and not as a member
+  variable in the class
 
 ## Threads
 * The threading model uses BaseThread and PooledThreadBase, and all threads should inherit these
