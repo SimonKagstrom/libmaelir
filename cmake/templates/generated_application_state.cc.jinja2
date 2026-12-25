@@ -8,7 +8,7 @@ static_assert(sizeof({{ asp.parameter.type }}) == 1, "Enum size must be 1 byte")
 
 void AS::storage::state::SetupDefaultValues()
 {
-    {%- for asp in application_state_parameters %}
+    {%- for asp in application_state_parameters if not asp.parameter.in_place %}
     {%- if asp.parameter.is_atomic == false %}
     {{ asp.parameter.id }} = os::make_shared<{{ asp.parameter.type }}>(DefaultValue<struct {{ asp.parameter.name }}>());
     {%- else %}

@@ -116,6 +116,17 @@ struct cached_state : public cache_slot<T>...
     }
 };
 
+template <class... T>
+consteval bool
+HasInPlace(AS::parameter_list<T...>)
+{
+    return (T::IsInPlace() || ...);
+}
+
+// No parameters (also in the groups) are in-place, i.e., they can be copied
+template <class... T>
+concept copyable = !(HasInPlace(typename T::parameters {}) || ...);
+
 } // namespace AS::storage
 
 /**
@@ -123,6 +134,9 @@ struct cached_state : public cache_slot<T>...
  *
  * A list of parameters (AttachListener<...>() etc) can also contain groups, which is the same as
  * listing all parameters in the group. This is what AS::expand does below.
+ *
+ * Parameters with "in_place: true" are only accessed via LockWritable() and LockReadable(), and
+ * can't be in the lists (or in the groups in them), except for AttachListener().
  */
 class ApplicationState
 {
@@ -323,6 +337,7 @@ public:
     };
 
     template <class... T>
+        requires AS::storage::copyable<T...>
     using PartialReadOnlyCache = AS::expand<PartialReadOnlyCacheImpl, T...>;
 
 
@@ -485,6 +500,63 @@ public:
     };
 
 
+    /**
+     * @brief A locked in-place parameter, from LockWritable() or LockReadable()
+     *
+     * Used as a pointer to the value, which is const if readable only. Unlocked on destruction,
+     * and the listeners are thereafter notified if it's writable.
+     */
+    template <typename S, typename Value>
+    class LockedReference
+    {
+    public:
+        friend class ApplicationState;
+
+        LockedReference(const LockedReference&) = delete;
+        LockedReference& operator=(const LockedReference&) = delete;
+        LockedReference(LockedReference&&) = delete;
+        LockedReference& operator=(LockedReference&&) = delete;
+
+        ~LockedReference()
+        {
+            m_parameter.mutex.unlock();
+
+            if constexpr (!std::is_const_v<Value>)
+            {
+                std::lock_guard lock(m_parent.m_mutex);
+
+                m_parent.NotifyChange(AS::IndexOf<S>());
+            }
+        }
+
+        Value& operator*() const&
+        {
+            return m_parameter.value;
+        }
+
+        // Would refer to an unlocked value after the statement
+        Value& operator*() const&& = delete;
+
+        Value* operator->() const
+        {
+            return &m_parameter.value;
+        }
+
+    private:
+        using Parameter = AS::storage::in_place<std::remove_const_t<Value>>;
+
+        LockedReference(ApplicationState& parent, Parameter& parameter)
+            : m_parent(parent)
+            , m_parameter(parameter)
+        {
+            m_parameter.mutex.lock();
+        }
+
+        ApplicationState& m_parent;
+        Parameter& m_parameter;
+    };
+
+
     ApplicationState();
 
 
@@ -515,6 +587,7 @@ public:
      * @return the partial snapshot
      */
     template <class... T>
+        requires AS::storage::copyable<T...>
     auto CheckoutPartialSnapshot()
     {
         return AS::expand<PartialSnapshot, T...>(*this);
@@ -531,6 +604,7 @@ public:
      */
 
     template <class... T>
+        requires AS::storage::copyable<T...>
     auto CheckoutQueuedWriter()
     {
         return AS::expand<QueuedWriter, T...>(*this);
@@ -544,6 +618,7 @@ public:
      * @tparam T a list of members of the global state
      */
     template <class... T>
+        requires AS::storage::copyable<T...>
     void Reset()
     {
         DoReset(AS::expand<AS::parameter_list, T...> {});
@@ -551,6 +626,7 @@ public:
 
     // Read-only gets are allowed, so this is public
     template <typename T>
+        requires AS::storage::copyable<T>
     auto Get()
     {
         if constexpr (T::IsAtomic())
@@ -576,10 +652,53 @@ public:
      * comparing it with the current value. An rvalue is moved into the global state.
      */
     template <typename T>
+        requires AS::storage::copyable<T>
     void Set(AS::storage::value_type_of<T> value)
     {
         std::lock_guard lock(m_mutex);
         SetNoLock<T>(std::move(value));
+    }
+
+    /**
+     * @brief Lock an in-place parameter for writing
+     *
+     *   {
+     *       auto track = state.LockWritable<AS::track>();
+     *       track->AddPoint(point);
+     *   }
+     *
+     * The value is written directly, and is locked until the returned reference is destroyed. The
+     * listeners are then always notified, since the value isn't compared.
+     *
+     * Hold it briefly, since others (also readers) wait for it. The lock isn't recursive, so don't
+     * lock the same parameter again while holding it, nor another in-place parameter (which can
+     * deadlock if another thread does it in the other order).
+     *
+     * @tparam T an in-place parameter
+     * @return the locked reference, used as a pointer to the value
+     */
+    template <typename T>
+        requires(T::IsInPlace())
+    [[nodiscard]] auto LockWritable()
+    {
+        return LockedReference<T, AS::storage::value_type_of<T>>(*this, m_global_state.GetRef<T>());
+    }
+
+    /**
+     * @brief Lock an in-place parameter for reading
+     *
+     * As LockWritable(), but the value is const and no-one is notified. Also readers wait for
+     * each other.
+     *
+     * @tparam T an in-place parameter
+     * @return the locked reference, used as a pointer to the const value
+     */
+    template <typename T>
+        requires(T::IsInPlace())
+    [[nodiscard]] auto LockReadable()
+    {
+        return LockedReference<T, const AS::storage::value_type_of<T>>(*this,
+                                                                       m_global_state.GetRef<T>());
     }
 
 private:

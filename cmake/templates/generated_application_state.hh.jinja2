@@ -1,5 +1,6 @@
 #pragma once
 
+#include "in_place.hh"
 #include "parameter_list.hh"
 #include "shared_ptr.hh"
 
@@ -31,6 +32,11 @@ struct {{ parameter.leaf }}
     static consteval bool IsAtomic()
     {
         return {{ parameter.is_atomic|lower }};
+    }
+
+    static consteval bool IsInPlace()
+    {
+        return {{ parameter.in_place|lower }};
     }
 {% if parameter.persistent %}
     // Fnv1aHash("{{ parameter.name }}"), e.g., the key in the NVM
@@ -112,7 +118,10 @@ std::atomic<bool>
 struct state
 {
     {%- for asp in application_state_parameters %}
-    {%- if asp.parameter.is_atomic == false %}
+    {%- if asp.parameter.in_place %}
+    // Constructed here, without a copy on the stack
+    in_place<{{ asp.parameter.type }}> {{ asp.parameter.id }} {DefaultValue<struct {{ asp.parameter.name }}>()};
+    {%- elif asp.parameter.is_atomic == false %}
     os::shared_ptr<{{ asp.parameter.type }}> {{ asp.parameter.id }};
     {%- else %}
     std::atomic<{{ asp.parameter.type }}> {{ asp.parameter.id }};
@@ -139,7 +148,7 @@ inline auto &state::GetRef<struct {{ asp.parameter.name }}>()
 template<>
 inline auto &state::GetRef<struct {{ param.name }}>()
 {
-    return OrphanNotFound();
+    return {{ "InPlaceOrphanNotFound<" ~ param.type ~ ">" if param.in_place else "OrphanNotFound" }}();
 }
 {% endfor %}
 

@@ -36,6 +36,22 @@
 # They must be in the application state, and of a type INvm can store (also trivially copyable
 # structs), or a std::optional of one, which is erased from the NVM when empty. The keys must be
 # unique.
+#
+# Large parameters, which should neither be copied nor allocated when changed, are marked with
+# "in_place: true":
+#
+#   parameters:
+#     track:
+#       type: struct Track
+#       in_place: true
+#
+# There's a single instance of these, which is used with a mutex locked, via
+# ApplicationState::LockWritable() and LockReadable(). The type doesn't have to be copyable or
+# comparable. They can't be persistent, or of a simple (atomic) type.
+#
+# It can also be set on a group, as for persistent, where simple types need "in_place: false".
+# Each parameter in the group still has its own mutex, so use a struct for values which should be
+# locked together.
 
 # Collect the YAML files of BASE and FILES into OUT_VAR
 function(_collect_application_state_files DEST_LIBRARY OUT_VAR)
@@ -109,10 +125,10 @@ function(generate_application_state DEST_LIBRARY)
     target_include_directories(${DEST_LIBRARY}
     PUBLIC
         ${OUTPUT_DIRECTORY}
-        # parameter_list.hh, also without a base
+        # in_place.hh and parameter_list.hh, also without a base
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../application_state/include
     )
-    # shared_ptr.hh
+    # mutex.hh and shared_ptr.hh
     target_link_libraries(${DEST_LIBRARY} PUBLIC libmaelir_interface)
     if(files_BASE)
         target_link_libraries(${DEST_LIBRARY} PUBLIC ${files_BASE})

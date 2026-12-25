@@ -2,6 +2,7 @@
 # top-level names are prefixed to not collide with theirs
 cpp_includes:
   - "copy_counted.hh"
+  - "in_place_data.hh"
 
 parameters:
   test_speed:
@@ -25,6 +26,35 @@ parameters:
   # Counts its copies, to test that the application state doesn't copy values needlessly
   test_copy_counted:
     type: struct CopyCounted
+
+  test_in_place:
+    type: struct InPlaceData
+    in_place: true
+
+  test_in_place_only_as_a_parameter:
+    type: struct InPlaceData
+    in_place: true
+
+  test_in_place_group:
+    number:
+      type: uint16_t
+
+    data:
+      type: struct InPlaceData
+      in_place: true
+
+  test_in_place_for_a_group:
+    in_place: true
+    gregor:
+      type: struct InPlaceData
+    samsa:
+      type: struct InPlaceData
+    not_in_place:
+      type: struct CopyCounted
+      in_place: false
+    nested:
+      text:
+        type: std::string
 
   test_group:
     number:
@@ -88,6 +118,16 @@ application_state:
   test_flag: false
   test_street: ""
   test_copy_counted: {}
+  test_in_place: {}
+  test_in_place_group:
+    number: 0
+    data: {}
+  test_in_place_for_a_group:
+    gregor: {}
+    samsa: {}
+    not_in_place: {}
+    nested:
+      text: "default"
   test_group:
     number: 17
     text: "default"

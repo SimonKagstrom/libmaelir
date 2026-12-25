@@ -4,8 +4,39 @@
 #include "semaphore.hh"
 #include "test.hh"
 
+#include <thread>
+
 namespace
 {
+
+template <typename T>
+concept CanGet = requires(ApplicationState& state) { state.Get<T>(); };
+
+template <typename T>
+concept CanSet = requires(ApplicationState& state, AS::storage::value_type_of<T>& value) {
+    state.Set<T>(value);
+};
+
+template <typename T>
+concept CanSnapshot = requires(ApplicationState& state) { state.CheckoutPartialSnapshot<T>(); };
+
+template <typename T>
+concept CanQueueWrites = requires(ApplicationState& state) { state.CheckoutQueuedWriter<T>(); };
+
+template <typename T>
+concept CanCache = requires { typename ApplicationState::PartialReadOnlyCache<T>; };
+
+template <typename T>
+concept CanReset = requires(ApplicationState& state) { state.Reset<T>(); };
+
+template <typename T>
+concept CanLock = requires(ApplicationState& state) {
+    state.LockWritable<T>();
+    state.LockReadable<T>();
+};
+
+template <typename T>
+concept CanDereferenceTemporary = requires(T (&lock)()) { *lock(); };
 
 template <typename T>
 concept HasNameHash = requires { T::kNameHash; };
@@ -1150,6 +1181,238 @@ TEST_CASE("Parameters and groups can be reset to their default values")
     }
 }
 
+TEST_CASE("In-place parameters are used without copying them")
+{
+    ApplicationState app_state;
+    CountingNotifier notifier, notifier_group, notifier_other;
+
+    auto listener = app_state.AttachListener<AS::test_in_place>(notifier);
+    auto listener_group = app_state.AttachListener<AS::test_in_place_group>(notifier_group);
+    auto listener_other = app_state.AttachListener<AS::test_speed>(notifier_other);
+
+    THEN("they have default values")
+    {
+        REQUIRE(app_state.LockReadable<AS::test_in_place>()->count == 3);
+        REQUIRE(app_state.LockReadable<AS::test_in_place_group::data>()->count == 3);
+    }
+
+    WHEN("one is written")
+    {
+        const InPlaceData* written = nullptr;
+
+        {
+            auto data = app_state.LockWritable<AS::test_in_place>();
+
+            data->count = 4;
+            (*data).buffer[511] = 5;
+            written = &*data;
+
+            // Notified when unlocked
+            REQUIRE(notifier.count == 0);
+        }
+
+        THEN("the same instance is read")
+        {
+            const auto data = app_state.LockReadable<AS::test_in_place>();
+
+            REQUIRE(&*data == written);
+            REQUIRE(data->count == 4);
+            REQUIRE(data->buffer[511] == 5);
+        }
+        AND_THEN("only its listeners are notified, once")
+        {
+            REQUIRE(notifier.count == 1);
+            REQUIRE(notifier_group.count == 0);
+            REQUIRE(notifier_other.count == 0);
+        }
+        AND_THEN("other in-place parameters keep their values")
+        {
+            REQUIRE(app_state.LockReadable<AS::test_in_place_group::data>()->count == 3);
+        }
+    }
+
+    WHEN("one in a group is written")
+    {
+        app_state.LockWritable<AS::test_in_place_group::data>()->count = 4;
+
+        THEN("the listeners of the group are notified")
+        {
+            REQUIRE(notifier_group.count == 1);
+            REQUIRE(notifier.count == 0);
+        }
+    }
+
+    WHEN("one is read")
+    {
+        REQUIRE(app_state.LockReadable<AS::test_in_place>()->count == 3);
+
+        THEN("no-one is notified")
+        {
+            REQUIRE(notifier.count == 0);
+        }
+    }
+
+    WHEN("one is locked")
+    {
+        auto data = app_state.LockWritable<AS::test_in_place>();
+
+        THEN("other parameters can still be used")
+        {
+            app_state.Set<AS::test_speed>(10);
+            REQUIRE(app_state.Get<AS::test_speed>() == 10);
+            REQUIRE(notifier_other.count == 1);
+        }
+    }
+}
+
+TEST_CASE("All parameters in a group can be in-place")
+{
+    using Group = AS::test_in_place_for_a_group;
+
+    ApplicationState app_state;
+    CountingNotifier notifier;
+    auto listener = app_state.AttachListener<Group>(notifier);
+
+    THEN("they can only be locked, also in subgroups")
+    {
+        static_assert(CanLock<Group::gregor> && !CanGet<Group::gregor>);
+        static_assert(CanLock<Group::samsa> && !CanSet<Group::samsa>);
+        static_assert(CanLock<Group::nested::text> && !CanGet<Group::nested::text>);
+    }
+    AND_THEN("a parameter can opt out")
+    {
+        static_assert(!CanLock<Group::not_in_place>);
+
+        app_state.Set<Group::not_in_place>(CopyCounted(5));
+        REQUIRE(app_state.Get<Group::not_in_place>()->value == 5);
+    }
+    AND_THEN("they have default values")
+    {
+        REQUIRE(app_state.LockReadable<Group::gregor>()->count == 3);
+        REQUIRE(app_state.LockReadable<Group::samsa>()->count == 3);
+        REQUIRE(app_state.LockReadable<Group::nested::text>()->compare("default") == 0);
+    }
+
+    WHEN("one is written")
+    {
+        app_state.LockWritable<Group::gregor>()->count = 10;
+
+        THEN("it has the new value, and the others keep theirs")
+        {
+            REQUIRE(app_state.LockReadable<Group::gregor>()->count == 10);
+            REQUIRE(app_state.LockReadable<Group::samsa>()->count == 3);
+        }
+        AND_THEN("the listeners of the group are notified")
+        {
+            REQUIRE(notifier.count == 1);
+        }
+    }
+}
+
+TEST_CASE("In-place parameters are unlocked before the listeners are notified")
+{
+    class ReadingNotifier : public IEventNotifier
+    {
+    public:
+        explicit ReadingNotifier(ApplicationState& state)
+            : m_state(state)
+        {
+        }
+
+        uint32_t count {0};
+
+    private:
+        void Notify() final
+        {
+            // Hangs if it's still locked
+            count = m_state.LockReadable<AS::test_in_place>()->count;
+        }
+
+        bool NotifyFromIsr() final
+        {
+            Notify();
+            return false;
+        }
+
+        ApplicationState& m_state;
+    };
+
+    ApplicationState app_state;
+    ReadingNotifier notifier(app_state);
+    auto listener = app_state.AttachListener<AS::test_in_place>(notifier);
+
+    app_state.LockWritable<AS::test_in_place>()->count = 10;
+
+    REQUIRE(notifier.count == 10);
+}
+
+TEST_CASE("In-place parameters can be written by several threads")
+{
+    constexpr auto kWrites = 10000;
+
+    ApplicationState app_state;
+    app_state.LockWritable<AS::test_in_place>()->count = 0;
+
+    auto writer = [&app_state]() {
+        for (auto i = 0; i < kWrites; i++)
+        {
+            auto data = app_state.LockWritable<AS::test_in_place>();
+
+            // Loses writes if not locked
+            const auto count = data->count;
+            std::this_thread::yield();
+            data->count = count + 1;
+        }
+    };
+
+    std::thread first(writer);
+    std::thread second(writer);
+    first.join();
+    second.join();
+
+    REQUIRE(app_state.LockReadable<AS::test_in_place>()->count == 2 * kWrites);
+}
+
+TEST_CASE("In-place parameters can only be locked, and others can't")
+{
+    using Writable = decltype(std::declval<ApplicationState&>().LockWritable<AS::test_in_place>());
+    using Readable = decltype(std::declval<ApplicationState&>().LockReadable<AS::test_in_place>());
+
+    static_assert(CanLock<AS::test_in_place>);
+    static_assert(!CanGet<AS::test_in_place>);
+    static_assert(!CanSet<AS::test_in_place>);
+    static_assert(!CanSnapshot<AS::test_in_place>);
+    static_assert(!CanQueueWrites<AS::test_in_place>);
+    static_assert(!CanCache<AS::test_in_place>);
+    static_assert(!CanReset<AS::test_in_place>);
+
+    // Also when in a group
+    static_assert(!CanSnapshot<AS::test_in_place_group>);
+    static_assert(!CanQueueWrites<AS::test_in_place_group>);
+    static_assert(!CanCache<AS::test_in_place_group>);
+    static_assert(!CanReset<AS::test_in_place_group>);
+
+    static_assert(!CanLock<AS::test_street>);
+    static_assert(!CanLock<AS::test_speed>);
+    static_assert(CanGet<AS::test_street>);
+    static_assert(CanSet<AS::test_street>);
+    static_assert(CanSnapshot<AS::test_street>);
+    static_assert(CanQueueWrites<AS::test_street>);
+    static_assert(CanCache<AS::test_street>);
+    static_assert(CanReset<AS::test_street>);
+    static_assert(CanGet<AS::test_in_place_group::number>);
+
+    // The value is only writable via LockWritable
+    static_assert(std::is_same_v<decltype(*std::declval<Writable&>()), InPlaceData&>);
+    static_assert(std::is_same_v<decltype(*std::declval<Readable&>()), const InPlaceData&>);
+
+    // Can't outlive the scope, or leave an unlocked reference behind
+    static_assert(!std::is_move_constructible_v<Writable>);
+    static_assert(!std::is_move_constructible_v<Readable>);
+    static_assert(!CanDereferenceTemporary<Writable>);
+    static_assert(!CanDereferenceTemporary<Readable>);
+}
+
 TEST_CASE("the build is OK even with parameters not in the application state")
 {
     ApplicationState app_state;
@@ -1159,6 +1422,7 @@ TEST_CASE("the build is OK even with parameters not in the application state")
         // This doesn't exist in the application state, but as a parameter
         app_state.Get<AS::test_only_as_a_parameter>();
         app_state.Get<AS::test_group::only_as_a_parameter>();
+        (void)app_state.LockReadable<AS::test_in_place_only_as_a_parameter>()->count;
     }
 }
 

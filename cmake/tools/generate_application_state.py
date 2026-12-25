@@ -73,26 +73,27 @@ def check_name(name, prefix):
         fail(f"Same name as its group: {prefix}{name}")
 
 
-def set_group_persistent(group_persistent, group, value):
-    "The same group can be in several files, but must be persistent in all or none"
-    if group_persistent.setdefault(group, value) != value:
-        fail(f"Both persistent and not: {group}")
+def set_group_setting(group_settings, setting, group, value):
+    "The same group can be in several files, but must have the same setting in all"
+    if group_settings[setting].setdefault(group, value) != value:
+        fail(f"Both {setting} and not: {group}")
 
 
-def flatten_parameters(node, group_persistent, prefix=""):
+def flatten_parameters(node, group_settings, prefix=""):
     """
     Yield the (qualified C++ name, definition) of all parameters, also in groups. A group's
-    "persistent: true/false" is put in group_persistent, by the group's name
+    "persistent: true/false" and "in_place: true/false" are put in group_settings, by the
+    setting and the group's name
     """
     for name, value in node.items():
         # The group's own, while a parameter with that name is a mapping
-        if prefix and name == "persistent" and isinstance(value, bool):
-            set_group_persistent(group_persistent, prefix[: -len("::")], value)
+        if prefix and name in group_settings and isinstance(value, bool):
+            set_group_setting(group_settings, name, prefix[: -len("::")], value)
             continue
         check_name(name, prefix)
 
         if is_group(value):
-            yield from flatten_parameters(value, group_persistent, f"{prefix}{name}::")
+            yield from flatten_parameters(value, group_settings, f"{prefix}{name}::")
         else:
             yield f"{prefix}{name}", value
 
@@ -157,7 +158,7 @@ def create_groups(parameters):
 class Parameter:
     "A parameter"
 
-    def __init__(self, name, type, persistent=None):
+    def __init__(self, name, type, persistent=None, in_place=None):
         # With the groups, e.g., configuration::max_watts
         self.name = name
         # Without the groups
@@ -170,6 +171,8 @@ class Parameter:
         self.is_atomic = type in type_size_mapping.keys()
         # Stored in the NVM, by the hash of the name. None if inherited from the groups
         self.persistent = persistent
+        # A single instance, used with a mutex locked. None if inherited from the groups
+        self.in_place = in_place
         self.name_hash = fnv1a_hash(name)
 
         if self.type.startswith("enum"):
@@ -190,24 +193,27 @@ class Parameter:
             "return_type": self.return_type,
             "is_atomic": self.is_atomic,
             "persistent": self.persistent,
+            "in_place": self.in_place,
             "name_hash": f"0x{self.name_hash:08x}",
         }
 
 
-def resolve_persistent(parameters, group_persistent):
-    "Parameters without their own persistent get the one of the closest group which has it"
+def resolve_setting(parameters, setting, by_group):
+    "Parameters without their own setting get the one of the closest group which has it"
     for param in parameters.values():
-        if param.persistent is not None:
+        if getattr(param, setting) is not None:
             continue
 
         groups = param.name.split("::")[:-1]
-        param.persistent = False
+        value = False
         while groups:
             group = "::".join(groups)
-            if group in group_persistent:
-                param.persistent = group_persistent[group]
+            if group in by_group:
+                value = by_group[group]
                 break
             groups.pop()
+
+        setattr(param, setting, value)
 
 
 def check_persistent(parameters):
@@ -226,6 +232,17 @@ def check_persistent(parameters):
             fail(f"{param.name} and {keys[param.name_hash]} have the same name hash")
 
         keys[param.name_hash] = param.name
+
+
+def check_in_place(parameters):
+    "In-place parameters can't be read or written as a whole, which atomics and INvm need"
+    for param in parameters.values():
+        if not param.in_place:
+            continue
+        if param.is_atomic:
+            fail(f"{param.name} is in_place, but {param.type} is atomic")
+        if param.persistent:
+            fail(f"{param.name} is both in_place and persistent")
 
 
 class ApplicationStateParameter:
@@ -332,7 +349,7 @@ if __name__ == "__main__":
 
     parameters = {}
     # For all of the group, also when it's extended in other files
-    group_persistent = {}
+    group_settings = {"persistent": {}, "in_place": {}}
     cpp_includes = []
     application_state_raw = []
 
@@ -345,14 +362,16 @@ if __name__ == "__main__":
                 print(f"Invalid parameters setup in {input_file}: expected mapping")
                 sys.exit(1)
 
-            for name, param in flatten_parameters(data["parameters"], group_persistent):
+            for name, param in flatten_parameters(data["parameters"], group_settings):
                 if not isinstance(param, dict) or "type" not in param:
                     print(f"Invalid parameter setup in {input_file}: {name}")
                     sys.exit(1)
-                persistent = param.get("persistent")
-                if persistent is not None and not isinstance(persistent, bool):
-                    fail(f"Invalid persistent in {input_file}: {name}")
-                parameters[name] = Parameter(name, param["type"], persistent)
+                for setting in group_settings:
+                    if not isinstance(param.get(setting, False), bool):
+                        fail(f"Invalid {setting} in {input_file}: {name}")
+                parameters[name] = Parameter(
+                    name, param["type"], param.get("persistent"), param.get("in_place")
+                )
 
         if "cpp_includes" in data:
             for include in data["cpp_includes"]:
@@ -383,8 +402,10 @@ if __name__ == "__main__":
     for param in orphans:
         param.is_orphan = True
 
-    resolve_persistent(parameters, group_persistent)
+    for setting, by_group in group_settings.items():
+        resolve_setting(parameters, setting, by_group)
     check_persistent(parameters)
+    check_in_place(parameters)
 
     # Sort the application state by alignment (largest first)
     application_state.sort(
