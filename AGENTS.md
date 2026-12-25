@@ -60,3 +60,5 @@ add-hoc shared state.
 * Use the ThreadFixture / PooledThreadFixture for deterministic tests
 * Use REQUIRE if later checks depend on it (e.g., that a pointer is valid), and CHECK otherwise
   - REQUIRE will stop the test, CHECK will allow it to continue
+* When unit testing classes with state machines, please don't check "am I in this state" in
+  the test. Check the behavior of the class instead
