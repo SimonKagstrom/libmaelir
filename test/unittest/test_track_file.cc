@@ -14,6 +14,7 @@ constexpr auto kHeaderSize = 16uz;
 constexpr auto kPoint = TrackPoint {
     .utc = 1798279200,
     .position = {.latitude = 59.3293f, .longitude = 18.0686f},
+    .steps = 70000,
     .altitude = 25.5f,
     .hdop = 1.5f,
     .heart_rate = 150,
@@ -119,9 +120,9 @@ TEST_CASE_FIXTURE(Fixture, "points are written to and read from a track file")
             CHECK(ReadAll() == std::vector {kPoint, later, last});
         }
 
-        THEN("each uses 16 bytes")
+        THEN("each uses 20 bytes")
         {
-            CHECK(filesystem.OpenReadOnly(kPath)->Size() == kHeaderSize + 3 * 16);
+            CHECK(filesystem.OpenReadOnly(kPath)->Size() == kHeaderSize + 3 * 20);
         }
     }
 
@@ -183,16 +184,18 @@ TEST_CASE_FIXTURE(Fixture, "the track file format is stable")
     REQUIRE(Append({{
         .utc = 0x12345678,
         .position = {.latitude = 1.0f, .longitude = -2.0f},
+        .steps = 0x00012345,
         .altitude = 129.0f,
         .hdop = 1.6f,
         .heart_rate = 0x99,
     }}));
 
     using namespace std::string_literals;
-    CHECK(Contents() == "TRCK\x01\0\0\0\0\0\0\0\0\0\0\0"s
+    CHECK(Contents() == "TRCK\x02\0\0\0\0\0\0\0\0\0\0\0"s
                         "\x78\x56\x34\x12"s
                         "\0\0\x80\x3f"s
                         "\0\0\0\xc0"s
+                        "\x45\x23\x01\0"s
                         "\x02\x01"s
                         "\x10"s
                         "\x99"s);
@@ -240,13 +243,14 @@ TEST_CASE_FIXTURE(Fixture, "invalid track files are handled")
         }
     }
 
-    WHEN("it's a later version")
+    THEN("other versions can't be opened")
     {
-        contents[4]++;
-        mock_filesystem::SetFile(kPath, contents);
-
-        THEN("it can't be opened")
+        for (auto version : {1, 3})
         {
+            CAPTURE(version);
+            contents[4] = version;
+            mock_filesystem::SetFile(kPath, contents);
+
             CHECK_FALSE(TrackFileReader::Open(filesystem, kPath));
         }
     }

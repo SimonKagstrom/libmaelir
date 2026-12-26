@@ -15,6 +15,8 @@ struct TrackPoint
     uint32_t utc;
     GpsPosition position;
 
+    /// Since the start of the track
+    uint32_t steps {0};
     /// Meters above the mean sea level. Stored with a resolution of half a meter
     std::optional<float> altitude {};
     /// Horizontal dilution of precision. Stored with a resolution of 0.1, up to 25.4
@@ -45,13 +47,14 @@ private:
     uint32_t m_utc;
     float m_latitude;
     float m_longitude;
+    uint32_t m_steps;
     // In half meters
     int16_t m_altitude;
     // In tenths
     uint8_t m_hdop;
     uint8_t m_heart_rate;
 };
-static_assert(sizeof(TrackRecord) == 16);
+static_assert(sizeof(TrackRecord) == 20);
 
 /// Writes points at the end of a track file. The file is open during the lifetime
 class TrackFileWriter

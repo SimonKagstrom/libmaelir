@@ -2,6 +2,8 @@
 #include "json_object.hh"
 #include "mock_filesystem.hh"
 
+#include <algorithm>
+#include <numeric>
 #include <ranges>
 
 namespace
@@ -10,7 +12,7 @@ namespace
 constexpr auto kPointsPerMessage = GadgetBridgeTracks::kPointsPerMessage;
 constexpr auto kInterval = GadgetBridgeTracks::kMessageInterval;
 
-constexpr auto kHeader = "Time,Latitude,Longitude,Altitude,Heartrate\n";
+constexpr auto kHeader = "Time,Latitude,Longitude,Altitude,Heartrate,Steps\n";
 
 constexpr auto kFirst = TrackPoint {
     .utc = 1798279200,
@@ -63,6 +65,34 @@ public:
         auto writer = TrackFileWriter::Open(filesystem, path);
         REQUIRE(writer);
         REQUIRE(writer->Write(records));
+    }
+
+    // With the total steps of each point
+    void AddTrackWithSteps(std::string_view path, const std::vector<uint32_t>& totals)
+    {
+        auto point = kFirst;
+        for (auto total : totals)
+        {
+            point.steps = total;
+            AddTrack(path, 1, point);
+            point.utc++;
+        }
+    }
+
+    // The last column of each line
+    std::vector<uint32_t> FetchSteps(const std::string& id)
+    {
+        const auto csv = Fetch(id);
+        REQUIRE(csv.starts_with(kHeader));
+
+        std::vector<uint32_t> out;
+        for (auto pos = csv.find('\n'); pos != csv.size() - 1;)
+        {
+            pos = csv.find('\n', pos + 1);
+            out.push_back(std::stoul(csv.substr(csv.rfind(',', pos) + 1)));
+        }
+
+        return out;
     }
 
     void Receive(const std::string& json)
@@ -213,9 +243,9 @@ TEST_CASE_FIXTURE(TracksFixture, "a track is sent to Gadgetbridge as CSV")
                 CHECK(TakeText() == R"({"t":"actTrk","log":"20261226a","cnt":0,"lines":"erase"})"
                                     "\r\n"
                                     R"({"t":"actTrk","log":"20261226a","cnt":1,"lines":)"
-                                    R"("Time,Latitude,Longitude,Altitude,Heartrate\n)"
-                                    R"(1798279200,59.329300,18.068600,25.5,150\n)"
-                                    R"(1798279201,59.329300,18.068600,25.5,150\n"})"
+                                    R"("Time,Latitude,Longitude,Altitude,Heartrate,Steps\n)"
+                                    R"(1798279200,59.329300,18.068600,25.5,150,0\n)"
+                                    R"(1798279201,59.329300,18.068600,25.5,150,0\n"})"
                                     "\r\n"
                                     R"({"t":"actTrk","log":"20261226a","cnt":2})"
                                     "\r\n");
@@ -243,7 +273,7 @@ TEST_CASE_FIXTURE(TracksFixture, "a track is sent to Gadgetbridge as CSV")
         THEN("the fields are blank")
         {
             CHECK(Fetch("20261226a") ==
-                  std::string(kHeader) + "1798279200,-33.500000,-70.250000,,\n");
+                  std::string(kHeader) + "1798279200,-33.500000,-70.250000,,,0\n");
         }
     }
 
@@ -261,13 +291,99 @@ TEST_CASE_FIXTURE(TracksFixture, "a track is sent to Gadgetbridge as CSV")
             auto expected = std::string(kHeader);
             for (auto i = 0; i < points; i++)
             {
-                expected += std::to_string(kFirst.utc + i) + ",59.329300,18.068600,25.5,150\n";
+                expected += std::to_string(kFirst.utc + i) + ",59.329300,18.068600,25.5,150,0\n";
             }
 
             const auto id = "track" + std::to_string(points);
             AddTrack("tracks/" + id + ".trk", points);
 
             CHECK(Fetch(id) == expected);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(TracksFixture, "the steps are spread out over the points")
+{
+    using Steps = std::vector<uint32_t>;
+    constexpr auto kPath = "tracks/a.trk";
+
+    WHEN("there are steps now and then")
+    {
+        AddTrackWithSteps(kPath, {0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 12});
+
+        THEN("they are divided over the following points")
+        {
+            CHECK(FetchSteps("a") == Steps {0, 0, 2, 2, 2, 2, 2, 2, 0, 0, 0});
+        }
+    }
+
+    WHEN("they can't be divided evenly")
+    {
+        AddTrackWithSteps(kPath, {16, 16, 16, 16, 16, 16, 16});
+
+        THEN("the difference is at most one, and all are included")
+        {
+            CHECK(FetchSteps("a") == Steps {2, 2, 3, 3, 3, 3, 0});
+        }
+    }
+
+    WHEN("there are new steps before the old ones have been sent")
+    {
+        AddTrackWithSteps(kPath, {12, 12, 12, 20, 20, 20, 20, 20, 20, 20});
+
+        THEN("the rest is divided together with them")
+        {
+            CHECK(FetchSteps("a") == Steps {2, 2, 2, 2, 2, 2, 2, 3, 3, 0});
+        }
+    }
+
+    WHEN("the track ends before they have been sent")
+    {
+        AddTrackWithSteps(kPath, {12, 12, 12});
+
+        THEN("the last point has the rest")
+        {
+            CHECK(FetchSteps("a") == Steps {2, 2, 8});
+        }
+    }
+
+    WHEN("the track has a single point")
+    {
+        AddTrackWithSteps(kPath, {5});
+
+        THEN("it has all of them")
+        {
+            CHECK(FetchSteps("a") == Steps {5});
+        }
+    }
+
+    WHEN("it's a longer run, with steps every 6.4 seconds")
+    {
+        Steps totals;
+        for (auto second = 0; second < 300; second++)
+        {
+            totals.push_back(second * 10 / 64 * 17);
+        }
+        AddTrackWithSteps(kPath, totals);
+
+        THEN("the sum is the total steps, without any large differences")
+        {
+            const auto steps = FetchSteps("a");
+
+            REQUIRE(steps.size() == totals.size());
+            CHECK(std::accumulate(steps.begin(), steps.end(), 0u) == totals.back());
+            // The last one might have more
+            CHECK(*std::max_element(steps.begin(), steps.end() - 1) <= 4);
+        }
+    }
+
+    WHEN("the total decreases, which it shouldn't")
+    {
+        AddTrackWithSteps(kPath, {6, 6, 6, 6, 6, 6, 3, 3});
+
+        THEN("there are no negative steps")
+        {
+            CHECK(FetchSteps("a") == Steps {1, 1, 1, 1, 1, 1, 0, 0});
         }
     }
 }

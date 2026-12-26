@@ -54,12 +54,33 @@ public:
     void OnDisconnected();
 
 private:
+    /**
+     * The steps between the points, while the track has the total at each. They are counted several
+     * seconds at a time, but Gadgetbridge calculates the stride from the steps and distance of each
+     * point, so they are spread out over the following points.
+     */
+    class StepSpreader
+    {
+    public:
+        /// The steps to send with the next point. All that's left with the last one
+        uint32_t Take(uint32_t total, bool is_last);
+
+    private:
+        uint32_t m_total {0};
+        uint32_t m_sent {0};
+        // To spread the rest over
+        uint32_t m_points_left {0};
+    };
+
     /// The track being sent
     struct Transfer
     {
         std::string id;
-        // Nothing when all of it has been read, or if it can't be read
+        // Nothing if it can't be read
         std::optional<TrackFileReader> reader;
+        // Read in advance, to know which one is the last
+        std::optional<TrackPoint> next_point;
+        StepSpreader steps;
         // Of the next message. Gadgetbridge aborts if one is missing
         uint32_t count;
         os::TimerHandle timer;

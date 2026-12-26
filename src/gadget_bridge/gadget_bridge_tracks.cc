@@ -13,13 +13,16 @@ namespace
 
 // The names are the ones Gadgetbridge looks for. Each line must have all fields, but they can be
 // blank
-constexpr auto kHeader = std::string_view("Time,Latitude,Longitude,Altitude,Heartrate\n");
+constexpr auto kHeader = std::string_view("Time,Latitude,Longitude,Altitude,Heartrate,Steps\n");
 
-// E.g., 1798279200,-59.329300,-118.068600,1025.5,150
+// E.g., 1798279200,-59.329300,-118.068600,1025.5,150,3
 constexpr auto kMaxLineSize = 56uz;
 
+// About the time between the updates of the steps, with a point per second
+constexpr auto kPointsPerStepUpdate = 6;
+
 void
-AppendLine(std::string& out, const TrackPoint& point)
+AppendLine(std::string& out, const TrackPoint& point, uint32_t steps)
 {
     auto it = std::back_inserter(out);
 
@@ -34,10 +37,30 @@ AppendLine(std::string& out, const TrackPoint& point)
     {
         fmt::format_to(it, "{}", *point.heart_rate);
     }
-    out += '\n';
+    fmt::format_to(it, ",{}\n", steps);
 }
 
 } // namespace
+
+uint32_t
+GadgetBridgeTracks::StepSpreader::Take(uint32_t total, bool is_last)
+{
+    if (total > m_total)
+    {
+        m_total = total;
+        m_points_left = kPointsPerStepUpdate;
+    }
+
+    auto steps = m_total - m_sent;
+    if (!is_last && m_points_left > 0)
+    {
+        steps /= m_points_left;
+        m_points_left--;
+    }
+    m_sent += steps;
+
+    return steps;
+}
 
 GadgetBridgeTracks::GadgetBridgeTracks(os::TimerManager& timer_manager,
                                        GadgetBridgeSender& sender,
@@ -85,7 +108,16 @@ GadgetBridgeTracks::HandleFetchRequest(const JsonObject& json)
 
     // Also if it can't be read. It's then empty in Gadgetbridge, which continues with the next.
     // Without an answer, it would never get past this one
-    m_transfer = Transfer {.id = id, .reader = OpenTrack(id), .count = 0, .timer = nullptr};
+    m_transfer = Transfer {.id = id,
+                           .reader = OpenTrack(id),
+                           .next_point = std::nullopt,
+                           .steps = {},
+                           .count = 0,
+                           .timer = nullptr};
+    if (m_transfer->reader)
+    {
+        m_transfer->next_point = m_transfer->reader->ReadNext();
+    }
 
     m_sender.Send(JsonWriter()
                       .Add("t", "actTrk")
@@ -179,16 +211,12 @@ GadgetBridgeTracks::ReadLines()
         out += kHeader;
     }
 
-    for (auto i = 0; i < kPointsPerMessage && m_transfer->reader; i++)
+    for (auto i = 0; i < kPointsPerMessage && m_transfer->next_point; i++)
     {
-        if (const auto point = m_transfer->reader->ReadNext())
-        {
-            AppendLine(out, *point);
-        }
-        else
-        {
-            m_transfer->reader = std::nullopt;
-        }
+        const auto point = *m_transfer->next_point;
+        m_transfer->next_point = m_transfer->reader->ReadNext();
+
+        AppendLine(out, point, m_transfer->steps.Take(point.steps, !m_transfer->next_point));
     }
 
     return out;

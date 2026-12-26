@@ -21,10 +21,10 @@ struct Header
 
     bool operator==(const Header& other) const = default;
 };
-// Keeps the records aligned in the file
-static_assert(sizeof(Header) == sizeof(TrackRecord));
+static_assert(sizeof(Header) == 16);
 
-constexpr auto kHeader = Header {.identifier = {'T', 'R', 'C', 'K'}, .version = 1, .reserved = {}};
+// Version 1 had no steps, and isn't supported
+constexpr auto kHeader = Header {.identifier = {'T', 'R', 'C', 'K'}, .version = 2, .reserved = {}};
 
 constexpr auto kAltitudeScale = 2.0f;
 constexpr auto kUnknownAltitude = std::numeric_limits<int16_t>::min();
@@ -49,6 +49,7 @@ TrackRecord::TrackRecord(const TrackPoint& point)
     : m_utc(point.utc)
     , m_latitude(point.position.latitude)
     , m_longitude(point.position.longitude)
+    , m_steps(point.steps)
     , m_altitude(point.altitude ? Pack<int16_t>(*point.altitude,
                                                 kAltitudeScale,
                                                 kUnknownAltitude + 1,
@@ -63,8 +64,9 @@ TrackRecord::TrackRecord(const TrackPoint& point)
 TrackPoint
 TrackRecord::ToPoint() const
 {
-    auto out =
-        TrackPoint {.utc = m_utc, .position = {.latitude = m_latitude, .longitude = m_longitude}};
+    auto out = TrackPoint {.utc = m_utc,
+                           .position = {.latitude = m_latitude, .longitude = m_longitude},
+                           .steps = m_steps};
 
     if (m_altitude != kUnknownAltitude)
     {
