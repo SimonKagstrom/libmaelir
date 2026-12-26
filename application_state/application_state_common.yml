@@ -13,6 +13,7 @@ application_state:
     utc: 0
   position: {}
   ota_update_active: false
+  software_version: ""
   clock: 0
   uptime: 0s
   timezone: 0

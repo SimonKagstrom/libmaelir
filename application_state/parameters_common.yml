@@ -45,6 +45,10 @@ parameters:
   ota_update_active:
     type: bool
 
+  # Of the application, which sets it at startup (e.g., from git_version_header()). Empty if unknown
+  software_version:
+    type: std::string
+
   # Seconds since the epoch. Updated once a minute, and when a time is received
   clock:
     type: uint32_t

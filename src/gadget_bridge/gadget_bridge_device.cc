@@ -29,6 +29,11 @@ GadgetBridgeDevice::AddSteps(uint32_t steps)
 void
 GadgetBridgeDevice::OnConnected()
 {
+    if (const auto version = m_state.Get<AS::software_version>(); !version->empty())
+    {
+        m_sender.Send(JsonWriter().Add("t", "ver").Add("fw", *version).ToString());
+    }
+
     // Counted while disconnected
     if (m_unsent_steps > 0)
     {
@@ -39,11 +44,8 @@ GadgetBridgeDevice::OnConnected()
 void
 GadgetBridgeDevice::HandleGpsActiveRequest()
 {
-    // Has GPS
-    m_sender.Send(JsonWriter()
-                      .Add("t", "gps_power")
-                      .Add("status", m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
-                      .ToString());
+    // Always off, since Gadgetbridge otherwise starts sending the position of the phone
+    m_sender.Send(JsonWriter().Add("t", "gps_power").Add("status", false).ToString());
 }
 
 void

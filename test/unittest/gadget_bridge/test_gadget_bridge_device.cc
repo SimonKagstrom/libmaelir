@@ -2,9 +2,49 @@
 
 TEST_SUITE_BEGIN("gadget_bridge_device");
 
-TEST_CASE_FIXTURE(Fixture, "GPS status requests from Gadgetbridge are replied to")
+TEST_CASE_FIXTURE(Fixture, "the software version is sent to Gadgetbridge on each connect")
 {
     ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    state.Set<AS::software_version>("v1.2-3-gabcdef");
+    DoRunLoop();
+    CHECK(srv.notified[tx[0]] == "");
+
+    for (auto i = 0; i < 2; i++)
+    {
+        srv.notified[tx[0]].clear();
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+        CHECK(srv.notified[tx[0]].contains("{\"t\":\"ver\",\"fw\":\"v1.2-3-gabcdef\"}\r\n"));
+
+        state.Set<AS::bluetooth::connected>(false);
+        DoRunLoop();
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "an unknown software version isn't sent to Gadgetbridge")
+{
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    state.Set<AS::bluetooth::connected>(true);
+    DoRunLoop();
+
+    CHECK_FALSE(srv.notified[tx[0]].contains("\"ver\""));
+}
+
+TEST_CASE_FIXTURE(Fixture, "Gadgetbridge isn't asked for the position of the phone")
+{
+    ble_pool.Start("ble");
+
+    SUBCASE("without a position")
+    {
+    }
+    SUBCASE("with a position from the GPS here")
+    {
+        state.Set<AS::gps::status>(GpsStatus::kPositionValid);
+    }
 
     srv.Inject(kRxCharacteristicUuid, "\x10GB({\"t\":\"is_gps_active\"})\n");
     DoRunLoop();

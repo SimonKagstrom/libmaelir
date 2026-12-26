@@ -6,7 +6,7 @@
 #include "messages.hh"
 #include "post_office.hh"
 
-/** The watch's own state, sent to the phone (battery, steps and GPS), and finding each other */
+/** The watch's own state, sent to the phone (version, battery and steps), and finding each other */
 class GadgetBridgeDevice
 {
 public:
@@ -20,7 +20,7 @@ public:
     /** Add steps to send. They are sent now if connected, otherwise on the next connect */
     void AddSteps(uint32_t steps);
 
-    /** The phone has connected: send what was counted while disconnected */
+    /** The phone has connected: send the version, and what was counted while disconnected */
     void OnConnected();
 
     /** Handle "is_gps_active" */
