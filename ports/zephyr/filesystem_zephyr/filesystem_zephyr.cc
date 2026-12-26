@@ -284,3 +284,15 @@ Filesystem::Move(std::string_view from, std::string_view to) const
 
     return fs_rename(full_from.c_str(), full_to.c_str()) == 0;
 }
+
+std::optional<uint64_t>
+Filesystem::FreeSpace() const
+{
+    struct fs_statvfs stat;
+    if (fs_statvfs(m_root_path.c_str(), &stat) != 0)
+    {
+        return std::nullopt;
+    }
+
+    return static_cast<uint64_t>(stat.f_bfree) * stat.f_frsize;
+}

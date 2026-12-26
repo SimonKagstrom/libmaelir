@@ -10,6 +10,21 @@ namespace
 // Only files are stored, so directories exist implicitly while they contain files
 std::map<std::string, std::vector<std::byte>, std::less<>> g_files;
 
+constexpr uint64_t kDefaultCapacity = 1024 * 1024 * 1024;
+uint64_t g_capacity = kDefaultCapacity;
+
+uint64_t
+GetFreeSpace()
+{
+    uint64_t used = 0;
+    for (const auto& [path, data] : g_files)
+    {
+        used += data.size();
+    }
+
+    return g_capacity > used ? g_capacity - used : 0;
+}
+
 // The prefix of everything in a directory, where "" is the root
 std::string
 DirectoryPrefix(std::string_view path)
@@ -63,7 +78,7 @@ public:
 
     bool Write(std::span<const std::byte> data)
     {
-        if (!m_writable)
+        if (!m_writable || data.size() > GetFreeSpace())
         {
             return false;
         }
@@ -133,9 +148,16 @@ mock_filesystem::SetFile(std::string_view path, std::string_view contents)
 }
 
 void
+mock_filesystem::SetCapacity(uint64_t bytes)
+{
+    g_capacity = bytes;
+}
+
+void
 mock_filesystem::Clear()
 {
     g_files.clear();
+    g_capacity = kDefaultCapacity;
 }
 
 Filesystem::Filesystem(std::string_view root_path)
@@ -275,4 +297,10 @@ Filesystem::Move(std::string_view from, std::string_view to) const
     g_files.merge(moved);
 
     return true;
+}
+
+std::optional<uint64_t>
+Filesystem::FreeSpace() const
+{
+    return GetFreeSpace();
 }

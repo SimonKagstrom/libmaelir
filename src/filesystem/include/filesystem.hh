@@ -1,6 +1,6 @@
 #pragma once
 
-
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -146,6 +146,15 @@ public:
      * @return true on success, false if from doesn't exist or to exists
      */
     bool Move(std::string_view from, std::string_view to) const;
+
+    /**
+     * @brief The space left on the medium
+     *
+     * Can be slow, since e.g., littlefs goes through all files to calculate it.
+     *
+     * @return the space in bytes, or nullopt if it's not known
+     */
+    std::optional<uint64_t> FreeSpace() const;
 
 private:
     std::string m_root_path;

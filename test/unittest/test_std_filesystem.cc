@@ -42,4 +42,14 @@ TEST_SUITE_BEGIN("std_filesystem");
 
 #include "filesystem_tests.hh"
 
+TEST_CASE_FIXTURE(Fixture, "the free space is known, except for a missing directory")
+{
+    const auto space = filesystem.FreeSpace();
+
+    REQUIRE(space);
+    CHECK(*space > 0);
+
+    CHECK_FALSE(Filesystem("/missing/directory").FreeSpace());
+}
+
 TEST_SUITE_END();

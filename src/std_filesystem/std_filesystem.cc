@@ -230,3 +230,16 @@ Filesystem::Move(std::string_view from, std::string_view to) const
 
     return !ec;
 }
+
+std::optional<uint64_t>
+Filesystem::FreeSpace() const
+{
+    std::error_code ec;
+    const auto space = fs::space(m_root_path, ec);
+    if (ec)
+    {
+        return std::nullopt;
+    }
+
+    return space.available;
+}

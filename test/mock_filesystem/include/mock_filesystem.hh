@@ -11,7 +11,10 @@ namespace mock_filesystem
 
 void SetFile(std::string_view path, std::string_view contents);
 
-// Remove all files, call between tests
+// The size of all files together, e.g., to test a full filesystem. Writing more fails
+void SetCapacity(uint64_t bytes);
+
+// Remove all files and restore the capacity, call between tests
 void Clear();
 
 } // namespace mock_filesystem
