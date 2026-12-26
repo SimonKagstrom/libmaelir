@@ -43,6 +43,10 @@ endif()
 if(NOT TARGET messages)
     add_library(messages ALIAS unittest_all_messages)
 endif()
+# Applications define it themselves, but possibly later
+if(PROJECT_IS_TOP_LEVEL)
+    add_library(filesystem_implementation ALIAS mock_filesystem)
+endif()
 
 generate_state_machine(lamp_state_machine_base lamp_state_machine.md)
 
@@ -59,6 +63,7 @@ add_executable(unittest_libmaelir
     gadget_bridge/test_gadget_bridge_device.cc
     gadget_bridge/test_gadget_bridge_navigation.cc
     gadget_bridge/test_gadget_bridge_notifications.cc
+    gadget_bridge/test_gadget_bridge_tracks.cc
     gadget_bridge/test_gadget_bridge_weather.cc
     test_active_time_recorder.cc
     test_application_state.cc

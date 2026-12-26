@@ -245,4 +245,22 @@ TEST_CASE("an array of integers is written")
     CHECK(json->GetArray<int64_t>("one") == std::vector<int64_t> {42});
 }
 
+TEST_CASE("an array of strings is written")
+{
+    const auto names = std::vector<std::string> {"20261226a", "a\"b", ""};
+
+    const auto text = JsonWriter()
+                          .Add("list", names)
+                          .Add("none", std::span<const std::string> {})
+                          .Add("one", std::vector<std::string> {"å"})
+                          .ToString();
+
+    CHECK(text == "{\"list\":[\"20261226a\",\"a\\\"b\",\"\"],\"none\":[],\"one\":[\"å\"]}");
+
+    // And read back
+    auto json = JsonObject::Parse(text);
+    REQUIRE(json);
+    CHECK(json->GetArray<std::string>("list") == names);
+}
+
 TEST_SUITE_END();

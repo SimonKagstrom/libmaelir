@@ -34,6 +34,9 @@ public:
     /** Add an array of integers */
     JsonWriter& Add(std::string_view key, std::span<const int64_t> values);
 
+    /** Add an array of strings, which are escaped */
+    JsonWriter& Add(std::string_view key, std::span<const std::string> values);
+
     /** The object */
     std::string ToString() const;
 

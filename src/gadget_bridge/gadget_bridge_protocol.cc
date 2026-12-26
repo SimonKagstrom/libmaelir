@@ -9,7 +9,8 @@ using namespace gadget_bridge;
 GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
                                            ApplicationState& state,
                                            PostOffice<MSG::AllMessages>& post_office,
-                                           IEventNotifier& notifier)
+                                           IEventNotifier& notifier,
+                                           std::optional<GadgetBridgeTracks::Storage> track_storage)
     : m_post_office(post_office)
     , m_state_listener(state.AttachListener<AS::battery::charging,
                                             AS::battery::soc,
@@ -21,6 +22,7 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     , m_device(state, m_sender)
     , m_navigation(timer_manager, state)
     , m_notifications(post_office, m_sender)
+    , m_tracks(timer_manager, m_sender, track_storage)
     , m_weather(state, m_sender)
 {
     m_mailbox = m_post_office.Subscribe<MSG::answer_call,
@@ -52,6 +54,7 @@ GadgetBridgeProtocol::Poll()
           else
           {
               m_navigation.OnDisconnected();
+              m_tracks.OnDisconnected();
           }
       })
         .OnNewValue<AS::battery::soc>([&battery_changed](auto) { battery_changed = true; })
@@ -138,5 +141,13 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
     else if (type == "is_gps_active")
     {
         m_device.HandleGpsActiveRequest();
+    }
+    else if (type == "listRecs")
+    {
+        m_tracks.HandleListRequest(*json);
+    }
+    else if (type == "fetchRec")
+    {
+        m_tracks.HandleFetchRequest(*json);
     }
 }

@@ -8,6 +8,7 @@ add_library(gadget_bridge EXCLUDE_FROM_ALL
     gadget_bridge_parse.cc
     gadget_bridge_protocol.cc
     gadget_bridge_sender.cc
+    gadget_bridge_tracks.cc
     gadget_bridge_transport.cc
     gadget_bridge_weather.cc
 )
@@ -20,10 +21,12 @@ PUBLIC
 target_link_libraries(gadget_bridge
 PUBLIC
     application_state
+    filesystem
     job_pool_thread
     libmaelir_interface
     # An alias to the application's messages, which must include GadgetBridgeMessages
     json_object
     messages
     post_office
+    track_file
 )

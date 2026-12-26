@@ -7,6 +7,7 @@
 #include "gadget_bridge_navigation.hh"
 #include "gadget_bridge_notifications.hh"
 #include "gadget_bridge_sender.hh"
+#include "gadget_bridge_tracks.hh"
 #include "gadget_bridge_weather.hh"
 #include "messages.hh"
 #include "post_office.hh"
@@ -14,6 +15,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 /**
@@ -26,7 +28,8 @@ public:
     GadgetBridgeProtocol(os::TimerManager& timer_manager,
                          ApplicationState& state,
                          PostOffice<MSG::AllMessages>& post_office,
-                         IEventNotifier& notifier);
+                         IEventNotifier& notifier,
+                         std::optional<GadgetBridgeTracks::Storage> track_storage);
 
     /** Handle a complete line (without the newline) from Gadgetbridge */
     void PushLine(std::string_view line);
@@ -54,5 +57,6 @@ private:
     GadgetBridgeDevice m_device;
     GadgetBridgeNavigation m_navigation;
     GadgetBridgeNotifications m_notifications;
+    GadgetBridgeTracks m_tracks;
     GadgetBridgeWeather m_weather;
 };

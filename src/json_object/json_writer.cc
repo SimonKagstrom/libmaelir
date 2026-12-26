@@ -116,6 +116,24 @@ JsonWriter::Add(std::string_view key, std::span<const int64_t> values)
     return *this;
 }
 
+JsonWriter&
+JsonWriter::Add(std::string_view key, std::span<const std::string> values)
+{
+    AddKey(key);
+    m_members += '[';
+    for (auto i = 0uz; i < values.size(); i++)
+    {
+        if (i != 0)
+        {
+            m_members += ',';
+        }
+        m_members += Quote(values[i]);
+    }
+    m_members += ']';
+
+    return *this;
+}
+
 std::string
 JsonWriter::ToString() const
 {

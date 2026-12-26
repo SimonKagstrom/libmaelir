@@ -15,11 +15,12 @@ inline constexpr auto kWeatherRequest = "{\"t\":\"weather\",\"v\":2,\"f\":false}
 class Fixture : public ThreadFixture
 {
 public:
-    Fixture()
+    explicit Fixture(std::optional<GadgetBridgeTracks::Storage> track_storage = std::nullopt)
     {
         // Like on target: the connection first, since it starts the server
         ble_pool.AttachPooledThread(std::make_unique<BleConnection>(srv, state));
-        ble_pool.AttachPooledThread(std::make_unique<GadgetBridge>(srv, state, post_office));
+        ble_pool.AttachPooledThread(
+            std::make_unique<GadgetBridge>(srv, state, post_office, track_storage));
         SetThread(&ble_pool);
     }
 
