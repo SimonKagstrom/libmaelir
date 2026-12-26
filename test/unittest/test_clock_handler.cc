@@ -449,3 +449,87 @@ TEST_CASE_FIXTURE(Fixture, "the clock handles the time stamp wrapping")
         }
     }
 }
+
+TEST_CASE_FIXTURE(Fixture, "the uptime is updated once a minute")
+{
+    // The time stamp starts at 10 seconds in the fixture
+    CHECK(state.Get<AS::uptime>() == 0s);
+
+    AdvanceTimeAndRunLoop(59999ms);
+    CHECK(state.Get<AS::uptime>() == 0s);
+    AdvanceTimeAndRunLoop(1ms);
+    CHECK(state.Get<AS::uptime>() == 70s);
+    AdvanceTimeAndRunLoop(10min);
+    CHECK(state.Get<AS::uptime>() == 670s);
+    CHECK(state.Get<AS::clock>() == 0);
+
+    WHEN("the time is received")
+    {
+        SendTime(kTime);
+
+        THEN("it's updated together with the clock")
+        {
+            CHECK(state.Get<AS::uptime>() == 670s);
+            AdvanceTimeAndRunLoop(26s);
+            CHECK(state.Get<AS::uptime>() == 696s);
+            CHECK(state.Get<AS::clock>() == Minute(kTime) + 60);
+            AdvanceTimeAndRunLoop(1min);
+            CHECK(state.Get<AS::uptime>() == 756s);
+        }
+    }
+
+    WHEN("the GPS sets the time each second")
+    {
+        for (auto i = 0; i < 300; i++)
+        {
+            AdvanceTimeAndRunLoop(990ms);
+            SetGpsTime(kTime + i);
+            AdvanceTimeAndRunLoop(10ms);
+        }
+
+        THEN("it's still updated")
+        {
+            CHECK(state.Get<AS::uptime>() > 900s);
+            CHECK(state.Get<AS::uptime>() <= 970s);
+        }
+    }
+
+    WHEN("night mode is entered")
+    {
+        SetNightMode(true);
+        AdvanceTimeAndRunLoop(8h);
+
+        THEN("it isn't updated, so that the CPU can sleep")
+        {
+            CHECK(state.Get<AS::uptime>() == 670s);
+            CHECK(NextWakeupTime() == std::nullopt);
+        }
+
+        AND_WHEN("it's left")
+        {
+            SetNightMode(false);
+
+            THEN("it's updated immediately, and then once a minute")
+            {
+                CHECK(state.Get<AS::uptime>() == 670s + 8h);
+                AdvanceTimeAndRunLoop(1min);
+                CHECK(state.Get<AS::uptime>() == 730s + 8h);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the uptime continues when the time stamp wraps")
+{
+    constexpr auto kLast = milliseconds(std::numeric_limits<uint32_t>::max());
+
+    // Every 20 days, as when leaving night mode. It wraps after ~49 days
+    for (auto i = 1; i <= 10; i++)
+    {
+        SetNightMode(true);
+        AdvanceTime(24h * 20);
+        SetNightMode(false);
+        CHECK(state.Get<AS::uptime>() == 10s + 24h * 20 * i);
+    }
+    CHECK(state.Get<AS::uptime>() > std::chrono::duration_cast<seconds>(kLast));
+}

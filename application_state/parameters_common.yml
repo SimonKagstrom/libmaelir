@@ -2,6 +2,7 @@
 cpp_includes:
   - "brightness_mode.hh"
   - "gps_data.hh"
+  - "time.hh"
 
 parameters:
   wifi:
@@ -47,6 +48,10 @@ parameters:
   # Seconds since the epoch. Updated once a minute, and when a time is received
   clock:
     type: uint32_t
+
+  # Since the boot. Updated once a minute, but not in night mode. Doesn't wrap like the time stamp
+  uptime:
+    type: seconds
 
   # Timezone offset from UTC in minutes
   timezone:

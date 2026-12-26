@@ -14,6 +14,7 @@ application_state:
   position: {}
   ota_update_active: false
   clock: 0
+  uptime: 0s
   timezone: 0
   battery:
     soc: 0

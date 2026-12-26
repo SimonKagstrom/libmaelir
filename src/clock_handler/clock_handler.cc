@@ -10,6 +10,13 @@ ClockHandler::ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>
 {
 }
 
+void
+ClockHandler::OnStartup()
+{
+    // For the uptime, until a time is received
+    StartTimerTick();
+}
+
 std::optional<milliseconds>
 ClockHandler::OnActivation()
 {
@@ -38,9 +45,8 @@ ClockHandler::OnActivation()
             {
                 m_tick_timer = nullptr;
             }
-            else if (m_utc != 0)
+            else
             {
-                // Only if the time is known, since AS::clock is 0 until then
                 Tick();
                 StartTimerTick();
             }
@@ -56,6 +62,12 @@ ClockHandler::SetTime(uint32_t utc)
     m_sub_second = 0ms;
     m_last_update = os::GetTimeStamp();
     m_state.Set<AS::clock>(m_utc);
+
+    // The GPS restarts the tick timer each second, which can keep it from expiring
+    if (m_last_update - m_uptime_updated_at >= 1min)
+    {
+        UpdateUptime();
+    }
 }
 
 milliseconds
@@ -76,6 +88,14 @@ ClockHandler::StartTimerTick()
 void
 ClockHandler::Tick()
 {
+    UpdateUptime();
+
+    // AS::clock is 0 until the time is known
+    if (m_utc == 0)
+    {
+        return;
+    }
+
     // Since the time stamp is unsigned, this is correct also when it wraps (after ~49 days)
     const auto now = os::GetTimeStamp();
     m_sub_second += now - m_last_update;
@@ -92,4 +112,15 @@ ClockHandler::Tick()
     {
         m_state.Set<AS::clock>(m_utc);
     }
+}
+
+void
+ClockHandler::UpdateUptime()
+{
+    const auto passed =
+        std::chrono::duration_cast<seconds>(os::GetTimeStamp() - m_uptime_updated_at);
+
+    // The rest of a second is kept for the next time
+    m_uptime_updated_at += passed;
+    m_state.Set<AS::uptime>(m_state.Get<AS::uptime>() + passed);
 }

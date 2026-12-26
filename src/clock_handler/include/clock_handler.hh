@@ -20,6 +20,9 @@
  *
  * In AS::night_mode, the clock doesn't tick, so that the CPU can sleep. It's updated
  * immediately when night mode is left.
+ *
+ * Also keeps AS::uptime updated once a minute, with the same ticks. These start directly, without
+ * a received time.
  */
 class ClockHandler : public PooledThreadBase
 {
@@ -27,6 +30,7 @@ public:
     ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>& post_office);
 
 private:
+    void OnStartup() final;
     std::optional<milliseconds> OnActivation() final;
 
     void StartTimerTick();
@@ -35,8 +39,10 @@ private:
 
     milliseconds TimeToNextMinute() const;
 
-    // Advance the clock by the time passed since the last update
+    // Advance the clock (if the time is known) and the uptime by the time passed
     void Tick();
+
+    void UpdateUptime();
 
     ApplicationState& m_state;
     std::unique_ptr<Mailbox<MSG::AllMessages>> m_mailbox;
@@ -49,4 +55,6 @@ private:
     // The time stamp of the last update, and the time since then not yet added to m_utc
     milliseconds m_last_update {0};
     milliseconds m_sub_second {0};
+    // The time stamp which AS::uptime is for. Zero is the boot
+    milliseconds m_uptime_updated_at {0};
 };
