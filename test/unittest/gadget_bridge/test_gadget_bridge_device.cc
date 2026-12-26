@@ -13,6 +13,57 @@ TEST_CASE_FIXTURE(Fixture, "GPS status requests from Gadgetbridge are replied to
     REQUIRE(srv.notified[tx[0]] == "{\"t\":\"gps_power\",\"status\":false}\r\n");
 }
 
+TEST_CASE_FIXTURE(Fixture, "the phone can be found via Gadgetbridge")
+{
+    ble_pool.Start("ble");
+    auto tx = hal::detail::StringToUuid128(kTxCharacteristicUuid);
+
+    state.Set<AS::bluetooth::connected>(true);
+    DoRunLoop();
+    srv.notified[tx[0]].clear();
+
+    post_office.Send<MSG::find_phone>({});
+    DoRunLoop();
+
+    CHECK(srv.notified[tx[0]] == "{\"t\":\"findPhone\",\"n\":true}\r\n");
+}
+
+TEST_CASE_FIXTURE(Fixture, "the phone can look for the device via Gadgetbridge")
+{
+    NullEventNotifier notifier;
+    auto mailbox = post_office.Subscribe<MSG::find_device>(notifier);
+
+    std::vector<bool> found;
+    auto inject = [&](const char* line) {
+        srv.Inject(kRxCharacteristicUuid, line);
+        DoRunLoop();
+        mailbox->Collect().On<MSG::find_device>(
+            [&found](const MSG::find_device& msg) { found.push_back(msg.active); });
+    };
+
+    ble_pool.Start("ble");
+
+    WHEN("the search is started and stopped")
+    {
+        inject("\x10GB({\"t\":\"find\",\"n\":true})\n");
+        CHECK(found == std::vector {true});
+
+        inject("\x10GB({\"t\":\"find\",\"n\":false})\n");
+        CHECK(found == std::vector {true, false});
+    }
+
+    WHEN("the state is missing or invalid")
+    {
+        inject("\x10GB({\"t\":\"find\"})\n");
+        inject("\x10GB({\"t\":\"find\",\"n\":\"yes\"})\n");
+
+        THEN("it's ignored")
+        {
+            CHECK(found.empty());
+        }
+    }
+}
+
 TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge")
 {
     ble_pool.Start("ble");

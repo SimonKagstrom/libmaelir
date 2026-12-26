@@ -2,8 +2,11 @@
 
 #include "json_writer.hh"
 
-GadgetBridgeDevice::GadgetBridgeDevice(ApplicationState& state, GadgetBridgeSender& sender)
+GadgetBridgeDevice::GadgetBridgeDevice(ApplicationState& state,
+                                       PostOffice<MSG::AllMessages>& post_office,
+                                       GadgetBridgeSender& sender)
     : m_state(state)
+    , m_post_office(post_office)
     , m_sender(sender)
 {
 }
@@ -41,6 +44,22 @@ GadgetBridgeDevice::HandleGpsActiveRequest()
                       .Add("t", "gps_power")
                       .Add("status", m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
                       .ToString());
+}
+
+void
+GadgetBridgeDevice::FindPhone()
+{
+    m_sender.Send(JsonWriter().Add("t", "findPhone").Add("n", true).ToString());
+}
+
+void
+GadgetBridgeDevice::HandleFind(const JsonObject& json)
+{
+    // {"t":"find","n":true}, and false when stopped on the phone
+    if (const auto active = json.Get<bool>("n"))
+    {
+        m_post_office.Send<MSG::find_device>({*active});
+    }
 }
 
 void

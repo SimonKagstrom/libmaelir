@@ -62,6 +62,17 @@ struct send_steps
     uint32_t steps;
 };
 
+// Make the phone ring, to find it. It's stopped on the phone
+struct find_phone
+{
+};
+
+// The phone looks for this device, which should make itself noticed until stopped
+struct find_device
+{
+    bool active;
+};
+
 using GadgetBridgeMessages = std::tuple<incoming_call,
                                         answer_call,
                                         decline_call,
@@ -71,6 +82,8 @@ using GadgetBridgeMessages = std::tuple<incoming_call,
                                         message,
                                         dismiss_message,
                                         user_dismissed_message,
-                                        send_steps>;
+                                        send_steps,
+                                        find_phone,
+                                        find_device>;
 
 } // namespace MSG

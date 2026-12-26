@@ -19,7 +19,7 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
     , m_state_cache(state)
     , m_calendar(timer_manager, state, m_sender)
     , m_calls(timer_manager, state, post_office, m_sender)
-    , m_device(state, m_sender)
+    , m_device(state, post_office, m_sender)
     , m_navigation(timer_manager, state)
     , m_notifications(post_office, m_sender)
     , m_tracks(timer_manager, m_sender, track_storage)
@@ -29,7 +29,8 @@ GadgetBridgeProtocol::GadgetBridgeProtocol(os::TimerManager& timer_manager,
                                         MSG::decline_call,
                                         MSG::hangup_call,
                                         MSG::user_dismissed_message,
-                                        MSG::send_steps>(notifier);
+                                        MSG::send_steps,
+                                        MSG::find_phone>(notifier);
 }
 
 void
@@ -80,7 +81,8 @@ GadgetBridgeProtocol::Poll()
         .On<MSG::user_dismissed_message>([this](const MSG::user_dismissed_message& msg) {
             m_notifications.OnUserDismissed(msg.id);
         })
-        .On<MSG::send_steps>([this](const MSG::send_steps& msg) { m_device.AddSteps(msg.steps); });
+        .On<MSG::send_steps>([this](const MSG::send_steps& msg) { m_device.AddSteps(msg.steps); })
+        .On<MSG::find_phone>([this]() { m_device.FindPhone(); });
 }
 
 void
@@ -141,6 +143,10 @@ GadgetBridgeProtocol::PushLine(std::string_view line)
     else if (type == "is_gps_active")
     {
         m_device.HandleGpsActiveRequest();
+    }
+    else if (type == "find")
+    {
+        m_device.HandleFind(*json);
     }
     else if (type == "listRecs")
     {
