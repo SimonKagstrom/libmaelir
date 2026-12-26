@@ -158,6 +158,23 @@ ParseFloat(std::string_view word)
     return std::nullopt;
 }
 
+// E.g., an altitude below the sea level, "-12.3"
+std::optional<float>
+ParseSignedFloat(std::string_view word)
+{
+    if (!word.starts_with('-'))
+    {
+        return ParseFloat(word);
+    }
+
+    if (auto value = ParseFloat(word.substr(1)))
+    {
+        return -*value;
+    }
+
+    return std::nullopt;
+}
+
 // Exactly six digits as three two-digit numbers, e.g., "230394" -> 23, 3, 94
 std::optional<std::array<unsigned, 3>>
 ParseDigitPairs(std::string_view word)
@@ -480,6 +497,8 @@ NmeaParser::ParseGga(const Fields& fields)
     constexpr auto kLongitudeIndex = 4;
     constexpr auto kLongitudeHemisphereIndex = 5;
     constexpr auto kFixQualityIndex = 6;
+    constexpr auto kHdopIndex = 8;
+    constexpr auto kAltitudeIndex = 9;
 
     // 0: invalid, 1: GPS, 2: DGPS, 3: PPS, 4: RTK, 5: float RTK, 6: estimated, 7: manual,
     // 8: simulation
@@ -489,11 +508,20 @@ NmeaParser::ParseGga(const Fields& fields)
         return;
     }
 
+    const auto position = ParsePosition(fields[kLatitudeIndex],
+                                        fields[kLatitudeHemisphereIndex],
+                                        fields[kLongitudeIndex],
+                                        fields[kLongitudeHemisphereIndex]);
+    if (!position)
+    {
+        // The rest belongs to the position
+        return;
+    }
+
     Merge({
-        .position = ParsePosition(fields[kLatitudeIndex],
-                                  fields[kLatitudeHemisphereIndex],
-                                  fields[kLongitudeIndex],
-                                  fields[kLongitudeHemisphereIndex]),
+        .position = position,
+        .altitude = ParseSignedFloat(fields[kAltitudeIndex]),
+        .hdop = ParseFloat(fields[kHdopIndex]),
     });
 }
 
@@ -576,5 +604,14 @@ NmeaParser::Merge(const hal::RawGpsData& data)
     if (data.utc)
     {
         pending.utc = data.utc;
+    }
+    // Only together with a position
+    if (data.altitude)
+    {
+        pending.altitude = data.altitude;
+    }
+    if (data.hdop)
+    {
+        pending.hdop = data.hdop;
     }
 }

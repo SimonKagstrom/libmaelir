@@ -508,6 +508,75 @@ TEST_CASE("the NMEA parser reports the UTC from RMC")
     }
 }
 
+TEST_CASE("the NMEA parser reports the altitude and HDOP from GGA")
+{
+    NmeaParser parser;
+
+    auto Push = [&parser](std::string_view hdop, std::string_view altitude) {
+        auto data = parser.PushData(Sentence(fmt::format(
+            "GPGGA,123519,4807.038,N,01131.000,E,1,08,{},{},M,46.9,M,,", hdop, altitude)));
+
+        // The position is fine, regardless of these
+        RequireMunichPosition(data);
+
+        return *data;
+    };
+
+    SUBCASE("in the sunny-day case")
+    {
+        const auto data = Push("0.9", "545.4");
+
+        CHECK(data.altitude == doctest::Approx(545.4));
+        CHECK(data.hdop == doctest::Approx(0.9));
+    }
+
+    SUBCASE("below the sea level")
+    {
+        CHECK(Push("0.9", "-12.3").altitude == doctest::Approx(-12.3));
+        CHECK(Push("0.9", "0").altitude == doctest::Approx(0));
+    }
+
+    SUBCASE("empty or broken fields are dropped")
+    {
+        const auto data = Push("", "");
+        CHECK_FALSE(data.altitude);
+        CHECK_FALSE(data.hdop);
+
+        CHECK_FALSE(Push("0.9", "-").altitude);
+        CHECK_FALSE(Push("0.9", "--5").altitude);
+        CHECK_FALSE(Push("0.9", "5-").altitude);
+        CHECK_FALSE(Push("0.9", "+5").altitude);
+        CHECK_FALSE(Push("0.x", "5").hdop);
+        // Never negative
+        CHECK_FALSE(Push("-0.9", "5").hdop);
+    }
+
+    SUBCASE("they aren't in the other sentences")
+    {
+        auto data = parser.PushData(std::string(kRmc) + kVtg);
+
+        REQUIRE(data);
+        CHECK_FALSE(data->altitude);
+        CHECK_FALSE(data->hdop);
+    }
+
+    SUBCASE("they are kept when merged with later sentences")
+    {
+        auto data = parser.PushData(std::string(kGga) + kRmc + kVtg);
+
+        REQUIRE(data);
+        CHECK(data->altitude == doctest::Approx(545.4));
+        CHECK(data->hdop == doctest::Approx(0.9));
+    }
+
+    SUBCASE("they aren't reported without a position")
+    {
+        CHECK_FALSE(parser.PushData(Sentence("GPGGA,123519,,,,,1,08,0.9,545.4,M,46.9,M,,")));
+        CHECK_FALSE(parser.PushData(
+            Sentence("GPGGA,123519,4807.038,N,01131.000,E,0,08,0.9,545.4,M,46.9,M,,")));
+    }
+}
+
 TEST_CASE("the NMEA parser handles broken messages")
 {
     NmeaParser parser;

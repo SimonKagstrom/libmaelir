@@ -12,7 +12,8 @@ class NmeaParser : public NmeaParserStateMachineBase<NmeaParser>
 public:
     // Return the data from all valid GGA, RMC and VTG sentences completed by this call, where
     // later sentences override earlier ones. Speed is in knots, heading in degrees. The UTC
-    // comes from RMC only, in whole seconds, and dates before kMinimumYear are dropped
+    // comes from RMC only, in whole seconds, and dates before kMinimumYear are dropped. The
+    // altitude and HDOP come from GGA only
     std::optional<hal::RawGpsData> PushData(std::string_view data);
 
     // GPS modules hit by the week number rollover report dates 1024 weeks (~20 years) too early

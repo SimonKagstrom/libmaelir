@@ -25,6 +25,10 @@ struct RawGpsData
     std::optional<float> speed;
     // UTC of the fix, in seconds since the epoch
     std::optional<uint32_t> utc;
+    // In meters above the mean sea level
+    std::optional<float> altitude;
+    // Horizontal dilution of precision
+    std::optional<float> hdop;
 };
 
 class IGps
