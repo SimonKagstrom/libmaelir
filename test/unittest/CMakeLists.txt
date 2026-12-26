@@ -87,6 +87,7 @@ add_executable(unittest_libmaelir
     test_state_machine.cc
     test_time_string.cc
     test_timer_manager.cc
+    test_track_file.cc
     test_post_office.cc
 )
 
@@ -115,6 +116,7 @@ target_link_libraries(unittest_libmaelir
     pwm_display_brightness
     rgb111_frame
     timer_manager
+    track_file
     trompeloeil::trompeloeil
     unittest_messages
 )

@@ -25,6 +25,7 @@ add_subdirectory(rgb111_frame)
 add_subdirectory(rotary_encoder)
 add_subdirectory(std_filesystem)
 add_subdirectory(timer_manager)
+add_subdirectory(track_file)
 add_subdirectory(ui_menu)
 
 
