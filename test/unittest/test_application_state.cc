@@ -131,17 +131,49 @@ TEST_CASE("Non-atomic structs can be written via value")
     REQUIRE(p->heading == 90.0f);
 }
 
-TEST_CASE("Partial snapshot sizes are reasonable")
+TEST_CASE("Partial snapshot and state cache sizes are reasonable")
 {
-    ApplicationState app_state;
-    auto small_snapshot = app_state.CheckoutPartialSnapshot<AS::test_speed>();
-    auto big_snapshot = app_state.CheckoutPartialSnapshot<AS::test_speed,
-                                                          AS::test_temperature,
-                                                          AS::test_millivolts,
-                                                          AS::test_street>();
+    // A reference to the application state, and the rest (with the changed bits) in 8 bytes
+    constexpr auto kSmallSize = sizeof(void*) + 8;
 
-    REQUIRE(sizeof(small_snapshot) < sizeof(big_snapshot));
-    REQUIRE(sizeof(small_snapshot) <= 16); // Reasonable for now
+    ApplicationState app_state;
+
+    WHEN("a partial snapshot is used")
+    {
+        // 5 bytes of values
+        auto small = app_state.CheckoutPartialSnapshot<AS::test_millivolts,
+                                                       AS::test_speed,
+                                                       AS::test_temperature,
+                                                       AS::test_flag>();
+        auto big = app_state.CheckoutPartialSnapshot<AS::test_millivolts,
+                                                     AS::test_speed,
+                                                     AS::test_temperature,
+                                                     AS::test_flag,
+                                                     AS::test_street>();
+
+        THEN("it's small for small values")
+        {
+            CHECK(sizeof(small) <= kSmallSize);
+            CHECK(sizeof(small) < sizeof(big));
+        }
+    }
+
+    WHEN("a partial state cache is used")
+    {
+        // 3 bytes of values, both the current and previous
+        using Small = ApplicationState::
+            PartialReadOnlyCache<AS::test_speed, AS::test_temperature, AS::test_flag>;
+        using Big = ApplicationState::PartialReadOnlyCache<AS::test_speed,
+                                                           AS::test_temperature,
+                                                           AS::test_flag,
+                                                           AS::test_street>;
+
+        THEN("it's small for small values")
+        {
+            CHECK(sizeof(Small) <= kSmallSize);
+            CHECK(sizeof(Small) < sizeof(Big));
+        }
+    }
 }
 
 TEST_CASE("A partial snapshot keeps a cached state")

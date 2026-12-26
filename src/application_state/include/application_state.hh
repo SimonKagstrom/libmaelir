@@ -40,6 +40,11 @@ StoreShared(os::shared_ptr<T>& pointer, os::shared_ptr<T> value)
     os::StoreShared(pointer, std::move(value));
 }
 
+// The smallest element which fits Size bits, or uint32_t for several elements
+template <size_t Size>
+using bitset_element =
+    std::conditional_t<Size <= 8, uint8_t, std::conditional_t<Size <= 16, uint16_t, uint32_t>>;
+
 template <class... T>
 struct partial_state : public T...
 {
@@ -77,7 +82,7 @@ struct partial_state : public T...
         return size_t {0};
     }
 
-    using ParameterBitset = etl::bitset<sizeof...(T), uint32_t>;
+    using ParameterBitset = etl::bitset<sizeof...(T), bitset_element<sizeof...(T)>>;
 };
 
 // The type of the value of a parameter, e.g., GpsData for AS::position
