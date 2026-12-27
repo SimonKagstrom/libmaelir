@@ -20,10 +20,28 @@ GadgetBridgeDevice::SendStatus(uint8_t soc, bool charging)
 }
 
 void
-GadgetBridgeDevice::AddSteps(uint32_t steps)
+GadgetBridgeDevice::AddSteps(const MSG::send_steps& steps)
 {
-    m_unsent_steps += steps;
-    SendUnsentSteps();
+    if (m_state.Get<AS::bluetooth::connected>())
+    {
+        SendSteps(steps);
+        return;
+    }
+
+    if (steps.steps == 0)
+    {
+        return;
+    }
+
+    if (m_unsent_steps.full())
+    {
+        // Keeps the total right, but not the time
+        m_unsent_steps.back().steps += steps.steps;
+    }
+    else
+    {
+        m_unsent_steps.push_back(steps);
+    }
 }
 
 void
@@ -34,11 +52,11 @@ GadgetBridgeDevice::OnConnected()
         m_sender.Send(JsonWriter().Add("t", "ver").Add("fw", *version).ToString());
     }
 
-    // Counted while disconnected
-    if (m_unsent_steps > 0)
+    for (const auto& steps : m_unsent_steps)
     {
-        SendUnsentSteps();
+        SendSteps(steps);
     }
+    m_unsent_steps.clear();
 }
 
 void
@@ -65,15 +83,20 @@ GadgetBridgeDevice::HandleFind(const JsonObject& json)
 }
 
 void
-GadgetBridgeDevice::SendUnsentSteps()
+GadgetBridgeDevice::SendSteps(const MSG::send_steps& steps)
 {
-    if (!m_state.Get<AS::bluetooth::connected>())
+    /*
+     * An activity sample, as the Bangle.js sends every 10 minutes. Gadgetbridge sums the steps:
+     *
+     * {"t":"act","ts":1798279200000,"stp":812}
+     *
+     * The time is in milliseconds. Without it, Gadgetbridge uses the time of reception.
+     */
+    auto message = JsonWriter();
+    message.Add("t", "act");
+    if (steps.utc != 0)
     {
-        return;
+        message.Add("ts", static_cast<int64_t>(steps.utc) * 1000);
     }
-
-    // An activity sample, as the Bangle.js sends every 10 minutes. Gadgetbridge stores it with
-    // the time of reception, and sums the steps
-    m_sender.Send(JsonWriter().Add("t", "act").Add("stp", m_unsent_steps).ToString());
-    m_unsent_steps = 0;
+    m_sender.Send(message.Add("stp", steps.steps).ToString());
 }

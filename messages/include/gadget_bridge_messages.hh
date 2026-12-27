@@ -55,11 +55,13 @@ struct user_dismissed_message
     uint32_t id;
 };
 
-// The steps since the last time, e.g., every 10 minutes. Sent to the phone when connected, and
-// otherwise added to the next
+// The steps since the last time, e.g., every 10 minutes. Kept until connected, if needed
 struct send_steps
 {
     uint32_t steps;
+    // When they were taken, e.g., the start of the 10 minutes, or 0 if unknown. Should be unique,
+    // since Gadgetbridge replaces samples with the same time
+    uint32_t utc {0};
 };
 
 // Make the phone ring, to find it. It's stopped on the phone

@@ -81,7 +81,7 @@ GadgetBridgeProtocol::Poll()
         .On<MSG::user_dismissed_message>([this](const MSG::user_dismissed_message& msg) {
             m_notifications.OnUserDismissed(msg.id);
         })
-        .On<MSG::send_steps>([this](const MSG::send_steps& msg) { m_device.AddSteps(msg.steps); })
+        .On<MSG::send_steps>([this](const MSG::send_steps& msg) { m_device.AddSteps(msg); })
         .On<MSG::find_phone>([this]() { m_device.FindPhone(); });
 }
 

@@ -141,8 +141,8 @@ TEST_CASE_FIXTURE(Fixture, "the battery state of charge is sent to Gadgetbridge"
 
         THEN("the state of charge is sent, also when not yet known")
         {
-            CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
-                                             kWeatherRequest);
+            CHECK(srv.notified[tx[0]] ==
+                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
         }
 
         srv.notified[tx[0]].clear();
@@ -282,21 +282,21 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
 
         AND_WHEN("steps are reported")
         {
-            post_office.Send<MSG::send_steps>({42});
+            post_office.Send<MSG::send_steps>({.steps = 42, .utc = 1798279200});
             DoRunLoop();
 
-            THEN("they are sent as an activity sample")
+            THEN("they are sent as an activity sample, with the time in milliseconds")
             {
-                CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"stp\":42}\r\n");
+                CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"ts\":1798279200000,\"stp\":42}\r\n");
             }
 
             AND_WHEN("more steps are reported")
             {
                 srv.notified[tx[0]].clear();
-                post_office.Send<MSG::send_steps>({7});
+                post_office.Send<MSG::send_steps>({.steps = 7});
                 DoRunLoop();
 
-                THEN("only the new steps are sent")
+                THEN("only the new steps are sent, without the time if unknown")
                 {
                     CHECK(srv.notified[tx[0]] == "{\"t\":\"act\",\"stp\":7}\r\n");
                 }
@@ -305,7 +305,7 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
 
         AND_WHEN("zero steps are reported")
         {
-            post_office.Send<MSG::send_steps>({0});
+            post_office.Send<MSG::send_steps>({.steps = 0});
             DoRunLoop();
 
             THEN("an activity sample is still sent")
@@ -317,9 +317,11 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
 
     WHEN("steps are reported while disconnected")
     {
-        post_office.Send<MSG::send_steps>({10});
+        post_office.Send<MSG::send_steps>({.steps = 10, .utc = 1798279200});
         DoRunLoop();
-        post_office.Send<MSG::send_steps>({5});
+        post_office.Send<MSG::send_steps>({.steps = 0, .utc = 1798279800});
+        DoRunLoop();
+        post_office.Send<MSG::send_steps>({.steps = 5, .utc = 1798280400});
         DoRunLoop();
 
         THEN("nothing is sent")
@@ -332,11 +334,12 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
             state.Set<AS::bluetooth::connected>(true);
             DoRunLoop();
 
-            THEN("the sum is sent after the status and requests")
+            THEN("they are sent with their times, except the zero, after the status and requests")
             {
                 CHECK(srv.notified[tx[0]] ==
                       std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest +
-                          "{\"t\":\"act\",\"stp\":15}\r\n");
+                          "{\"t\":\"act\",\"ts\":1798279200000,\"stp\":10}\r\n"
+                          "{\"t\":\"act\",\"ts\":1798280400000,\"stp\":5}\r\n");
             }
 
             AND_WHEN("the phone reconnects")
@@ -357,6 +360,26 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
         }
     }
 
+    WHEN("more steps than there's room for are reported while disconnected")
+    {
+        constexpr auto kCount = static_cast<uint32_t>(GadgetBridgeDevice::kMaxUnsentSteps);
+
+        for (auto i = 1u; i <= kCount + 2; i++)
+        {
+            post_office.Send<MSG::send_steps>({.steps = 100, .utc = i * 600});
+            DoRunLoop();
+        }
+        state.Set<AS::bluetooth::connected>(true);
+        DoRunLoop();
+
+        THEN("the last ones are summed")
+        {
+            CHECK(srv.notified[tx[0]].contains("{\"t\":\"act\",\"ts\":600000,\"stp\":100}\r\n"));
+            CHECK(srv.notified[tx[0]].ends_with(
+                "{\"t\":\"act\",\"ts\":" + std::to_string(kCount * 600) + "000,\"stp\":300}\r\n"));
+        }
+    }
+
     WHEN("the phone connects without unsent steps")
     {
         state.Set<AS::bluetooth::connected>(true);
@@ -364,8 +387,8 @@ TEST_CASE_FIXTURE(Fixture, "steps are sent to Gadgetbridge")
 
         THEN("no activity sample is sent")
         {
-            CHECK(srv.notified[tx[0]] == std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") +
-                                             kWeatherRequest);
+            CHECK(srv.notified[tx[0]] ==
+                  std::string("{\"t\":\"status\",\"bat\":0,\"chg\":0}\r\n") + kWeatherRequest);
         }
     }
 }
