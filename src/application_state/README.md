@@ -74,3 +74,34 @@ comparable. They can't be persistent, or of a simple (atomic) type.
 It can also be set on a group, as for persistent, where simple types need `in_place: false`. Each
 parameter in the group still has its own mutex, so use a struct for values which should be locked
 together.
+
+## Orphans
+
+A parameter without a default value (in `application_state`) is an orphan: it's declared, but not
+in the state. Code which uses a parameter if the application has it is guarded with `IsPresent()`:
+
+```cpp
+if constexpr (AS::gps::utc::IsPresent())
+{
+    SetTime(m_state.Get<AS::gps::utc>());
+}
+```
+
+The discarded branch still has to compile, so an orphan has the type it would have in the state.
+It isn't defined, though, so accessing it outside such a branch fails to link (or to compile, for
+writes). Orphans are left out of lists of parameters, so a cache (or listener, writer etc) can list
+them, and the guarded code use them:
+
+```cpp
+// Only AS::standby_mode if AS::gps::utc is an orphan
+ApplicationState::PartialReadOnlyCache<AS::gps::utc, AS::standby_mode> m_state_cache;
+
+const auto& changes = m_state_cache.Pull();
+if constexpr (AS::gps::utc::IsPresent())
+{
+    changes.OnNewValue<AS::gps::utc>([this](auto utc) { SetTime(utc); });
+}
+```
+
+A listener of only orphans isn't attached, and returns an empty cookie. An in-place orphan still
+can't be in the lists, as when present.

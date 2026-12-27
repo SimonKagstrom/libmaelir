@@ -184,14 +184,24 @@ class Parameter:
         elif self.type.startswith("std::optional<"):
             self.return_type = self.type
 
+    def storage_type(self):
+        "How the value is held in the application state (also the type of an orphan's storage)"
+        if self.in_place:
+            return f"in_place<{self.type}>"
+        if not self.is_atomic:
+            return f"os::shared_ptr<{self.type}>"
+        return f"std::atomic<{self.type}>"
+
     def __dict__(self):
         return {
             "name": self.name,
             "leaf": self.leaf,
             "id": self.id,
             "type": self.type,
+            "storage_type": self.storage_type(),
             "return_type": self.return_type,
             "is_atomic": self.is_atomic,
+            "is_orphan": self.is_orphan,
             "persistent": self.persistent,
             "in_place": self.in_place,
             "name_hash": f"0x{self.name_hash:08x}",

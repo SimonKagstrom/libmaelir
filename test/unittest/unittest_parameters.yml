@@ -23,6 +23,10 @@ parameters:
   test_only_as_a_parameter:
     type: bool
 
+  # An orphan which isn't atomic, i.e., stored as a pointer if present
+  test_text_only_as_a_parameter:
+    type: std::string
+
   # Counts its copies, to test that the application state doesn't copy values needlessly
   test_copy_counted:
     type: struct CopyCounted

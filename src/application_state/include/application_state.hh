@@ -6,6 +6,7 @@
 #include "mutex.hh"
 #include "shared_ptr.hh"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <etl/bitset.h>
@@ -82,7 +83,9 @@ struct partial_state : public T...
         return size_t {0};
     }
 
-    using ParameterBitset = etl::bitset<sizeof...(T), bitset_element<sizeof...(T)>>;
+    // At least one bit, also when all parameters were orphans
+    using ParameterBitset = etl::bitset<std::max(sizeof...(T), size_t {1}),
+                                        bitset_element<std::max(sizeof...(T), size_t {1})>>;
 };
 
 // The type of the value of a parameter, e.g., GpsData for AS::position
@@ -98,6 +101,14 @@ using value_type_of = std::remove_cvref_t<decltype(std::declval<S&>().template G
 template <typename S>
 using cached_type_of =
     std::conditional_t<S::IsAtomic(), value_type_of<S>, os::shared_ptr<const value_type_of<S>>>;
+
+/*
+ * What a read-only cache's Get() returns: Atomics by value, and others by reference. Explicit, so
+ * that a Get() in a discarded "if constexpr" branch isn't instantiated, e.g., of an orphan
+ */
+template <typename S>
+using cache_get_type_of =
+    std::conditional_t<S::IsAtomic(), value_type_of<S>, const value_type_of<S>&>;
 
 template <typename S>
 struct cache_slot
@@ -142,6 +153,9 @@ concept copyable = !(HasInPlace(typename T::parameters {}) || ...);
  *
  * Parameters with "in_place: true" are only accessed via LockWritable() and LockReadable(), and
  * can't be in the lists (or in the groups in them), except for AttachListener().
+ *
+ * Orphans (parameters without a default value) aren't in the state, and are left out of the
+ * lists. Code using them is guarded with "if constexpr (S::IsPresent())", see README.md.
  */
 class ApplicationState
 {
@@ -209,16 +223,9 @@ public:
              * i.e., after the next Pull() it refers to the previous value.
              */
             template <typename S>
-            decltype(auto) Get() const
+            AS::storage::cache_get_type_of<S> Get() const
             {
-                if constexpr (S::IsAtomic())
-                {
-                    return AS::storage::value_type_of<S>(ValueAt<S>(m_state_index));
-                }
-                else
-                {
-                    return ValueAt<S>(m_state_index);
-                }
+                return ValueAt<S>(m_state_index);
             }
 
         private:
@@ -332,7 +339,7 @@ public:
 
         /// Return the value of the local storage, see Checkout::Get()
         template <typename S>
-        decltype(auto) Get() const
+        AS::storage::cache_get_type_of<S> Get() const
         {
             return m_checkout.template Get<S>();
         }
@@ -376,7 +383,7 @@ public:
 
         /// Return a reference to the local value
         template <typename S>
-        auto& GetWritableReference()
+        AS::storage::value_type_of<S>& GetWritableReference()
         {
             // Assume it being changed when a reference is used (the actual check will be during writeback)
             m_changed.set(PartialState::template PartialIndexOf<S>());
@@ -386,7 +393,7 @@ public:
 
         /// Return the value of the local storage
         template <typename S>
-        auto Get()
+        AS::storage::value_type_of<S> Get()
         {
             return GetReference<S>();
         }
@@ -565,13 +572,23 @@ public:
     ApplicationState();
 
 
+    /**
+     * @brief Notify the notifier when any of the parameters (or those in groups) change
+     *
+     * Orphans are left out. If all are, there's nothing to listen to, so no listener is
+     * attached and the returned cookie is empty.
+     */
     template <class... T>
     ListenerCookie AttachListener(IEventNotifier& notifier)
     {
         static_assert((sizeof...(T) > 0) && "AttachListener requires at least one parameter");
         ParameterBitset interested;
 
-        (SetBits(interested, typename T::parameters {}), ...);
+        (SetBits(interested, AS::present(typename T::parameters {})), ...);
+        if (interested.none())
+        {
+            return {};
+        }
 
         return DoAttachListener(interested, notifier);
     }

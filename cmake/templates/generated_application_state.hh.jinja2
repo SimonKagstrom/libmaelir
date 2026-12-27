@@ -38,6 +38,12 @@ struct {{ parameter.leaf }}
     {
         return {{ parameter.in_place|lower }};
     }
+
+    // In the application state, i.e., not an orphan (only a parameter, without a default value)
+    static consteval bool IsPresent()
+    {
+        return {{ (not parameter.is_orphan)|lower }};
+    }
 {% if parameter.persistent %}
     // Fnv1aHash("{{ parameter.name }}"), e.g., the key in the NVM
     static constexpr uint32_t kNameHash = {{ parameter.name_hash }}u;
@@ -111,20 +117,22 @@ consteval auto IndexOf<struct {{ asp.parameter.name }}>()
 
 namespace storage
 {
-// Dummy function to cause a linker error if an orphan parameter is accessed
-std::atomic<bool>
-&OrphanNotFound();
+/*
+ * The storage of an orphan parameter. Never defined, to cause a linker error if an orphan is
+ * accessed. Of the same type as if it was in the state, so that code using it compiles in a
+ * discarded "if constexpr (S::IsPresent())" branch
+ */
+template <typename T>
+T& OrphanNotFound();
 
 struct state
 {
     {%- for asp in application_state_parameters %}
     {%- if asp.parameter.in_place %}
     // Constructed here, without a copy on the stack
-    in_place<{{ asp.parameter.type }}> {{ asp.parameter.id }} {DefaultValue<struct {{ asp.parameter.name }}>()};
-    {%- elif asp.parameter.is_atomic == false %}
-    os::shared_ptr<{{ asp.parameter.type }}> {{ asp.parameter.id }};
+    {{ asp.parameter.storage_type }} {{ asp.parameter.id }} {DefaultValue<struct {{ asp.parameter.name }}>()};
     {%- else %}
-    std::atomic<{{ asp.parameter.type }}> {{ asp.parameter.id }};
+    {{ asp.parameter.storage_type }} {{ asp.parameter.id }};
     {%- endif %}
     {%- endfor %}
 
@@ -148,7 +156,7 @@ inline auto &state::GetRef<struct {{ asp.parameter.name }}>()
 template<>
 inline auto &state::GetRef<struct {{ param.name }}>()
 {
-    return {{ "InPlaceOrphanNotFound<" ~ param.type ~ ">" if param.in_place else "OrphanNotFound" }}();
+    return OrphanNotFound<{{ param.storage_type }}>();
 }
 {% endfor %}
 

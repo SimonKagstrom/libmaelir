@@ -67,6 +67,7 @@ add_executable(unittest_libmaelir
     gadget_bridge/test_gadget_bridge_weather.cc
     test_active_time_recorder.cc
     test_application_state.cc
+    test_application_state_orphans.cc
     test_ble_connection.cc
     test_calendar.cc
     test_clock_handler.cc
