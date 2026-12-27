@@ -1,8 +1,10 @@
 #include "os_implementation.hh"
+#include "reset_device.hh"
 #include "semaphore.hh"
 #include "time.hh"
 
 #include <QThread>
+#include <cstdio>
 
 
 namespace
@@ -94,4 +96,10 @@ void
 os::Sleep(milliseconds delay)
 {
     QThread::msleep(delay.count());
+}
+
+void
+os::ResetDevice()
+{
+    printf("os::ResetDevice: Ignored on the host\n");
 }

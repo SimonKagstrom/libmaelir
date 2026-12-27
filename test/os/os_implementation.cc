@@ -1,5 +1,7 @@
 #include "os_implementation.hh"
 
+#include "reset_device.hh"
+
 #include <cassert>
 
 namespace
@@ -71,6 +73,12 @@ os::detail::WaitThreadExit(ThreadHandle thread)
     assert(thread);
 
     delete thread;
+}
+
+void
+os::ResetDevice()
+{
+    detail::GetKernelMock()->ResetDevice();
 }
 
 

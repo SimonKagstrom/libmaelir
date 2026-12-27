@@ -7,5 +7,6 @@ INTERFACE
 
 target_link_libraries(freertos_port_esp32
 INTERFACE
+    idf::esp_system
     idf::freertos
 )

@@ -22,6 +22,7 @@ class MockKernel
 {
 public:
     MAKE_MOCK1(OnThreadStart, void(ThreadHandle));
+    MAKE_MOCK0(ResetDevice, void());
 };
 
 namespace detail

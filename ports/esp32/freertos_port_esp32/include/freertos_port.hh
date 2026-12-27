@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/semphr.h>
@@ -51,6 +52,12 @@ inline void
 FreeMem(void* ptr)
 {
     heap_caps_free(ptr);
+}
+
+inline void
+ResetDevice()
+{
+    esp_restart();
 }
 
 } // namespace os::freertos_port

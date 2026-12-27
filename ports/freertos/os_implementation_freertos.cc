@@ -1,5 +1,6 @@
 #include "base_thread.hh"
 #include "freertos_port.hh"
+#include "reset_device.hh"
 #include "time.hh"
 
 using namespace os;
@@ -91,4 +92,10 @@ void
 os::Sleep(milliseconds delay)
 {
     vTaskDelay(pdMS_TO_TICKS(delay.count()));
+}
+
+void
+os::ResetDevice()
+{
+    freertos_port::ResetDevice();
 }
