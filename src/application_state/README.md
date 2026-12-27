@@ -27,7 +27,7 @@ libmaelir has these, in [application_state/](../../application_state):
 | `bluetooth_application_state` | `bluetooth::*` |
 | `brightness_application_state` | `configuration::brightness_mode` |
 | `gadget_bridge_application_state` | `navigation::*`, `call_ongoing`, `weather`, `calendar` |
-| `gps_application_state` | `gps::*`, `position` |
+| `gps_application_state` | `gps::*` |
 | `ota_application_state` | `ota::*` |
 | `wifi_application_state` | `wifi::*` |
 

@@ -59,7 +59,7 @@ class Fixture : public TimeFixture
 public:
     void SetGpsFix(const GpsPosition& position)
     {
-        state.Set<AS::position>(GpsData {position, 0, 0});
+        state.Set<AS::gps::position>(GpsData {position, 0, 0});
         state.Set<AS::gps::status>(GpsStatus::kPositionValid);
     }
 

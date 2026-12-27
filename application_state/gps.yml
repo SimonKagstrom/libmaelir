@@ -2,6 +2,7 @@ cpp_includes:
   - "gps_data.hh"
 
 parameters:
+  # The application can add its own to the group
   gps:
     # Requested on, i.e., the receiver should be powered and searching
     enabled:
@@ -14,12 +15,12 @@ parameters:
     utc:
       type: uint32_t
 
-  position:
-    type: struct GpsData
+    position:
+      type: struct GpsData
 
 application_state:
   gps:
     enabled: false
     status: GpsStatus::kSilent
     utc: 0
-  position: {}
+    position: {}

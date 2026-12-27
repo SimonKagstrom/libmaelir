@@ -78,7 +78,7 @@ TEST_CASE("The application state has default values")
     REQUIRE(app_state.Get<AS::test_speed>() == 0);
     REQUIRE(*app_state.Get<AS::test_street>() == "");
 
-    auto p = app_state.Get<AS::position>();
+    auto p = app_state.Get<AS::gps::position>();
     REQUIRE(p->position == GpsPosition {0.0f, 0.0f});
     REQUIRE(p->speed == 0.0f);
     REQUIRE(p->heading == 0.0f);
@@ -123,8 +123,8 @@ TEST_CASE("Non-atomic structs can be written via value")
         .heading = 90.0f,
     };
 
-    app_state.Set<AS::position>(gps_data);
-    auto p = app_state.Get<AS::position>();
+    app_state.Set<AS::gps::position>(gps_data);
+    auto p = app_state.Get<AS::gps::position>();
 
     REQUIRE(p->position == GpsPosition {59.3293f, 18.0686f});
     REQUIRE(p->speed == 50.0f);
@@ -512,19 +512,19 @@ TEST_CASE("Partial state caches share non-atomic values with the global state")
 TEST_CASE("A single-parameter partial state cache tracks non-atomic values")
 {
     ApplicationState app_state;
-    auto state_cache = ApplicationState::PartialReadOnlyCache<AS::position>(app_state);
+    auto state_cache = ApplicationState::PartialReadOnlyCache<AS::gps::position>(app_state);
 
-    REQUIRE(state_cache.Get<AS::position>().speed == 0.0f);
+    REQUIRE(state_cache.Get<AS::gps::position>().speed == 0.0f);
 
-    app_state.Set<AS::position>(GpsData {.position = {59.3293f, 18.0686f}, .speed = 50.0f});
-    REQUIRE(state_cache.Get<AS::position>().speed == 0.0f);
+    app_state.Set<AS::gps::position>(GpsData {.position = {59.3293f, 18.0686f}, .speed = 50.0f});
+    REQUIRE(state_cache.Get<AS::gps::position>().speed == 0.0f);
 
     const auto& co = state_cache.Pull();
-    REQUIRE(co.IsChanged<AS::position>());
-    REQUIRE(co.Get<AS::position>().speed == 50.0f);
-    REQUIRE(&co.Get<AS::position>() == app_state.Get<AS::position>().get());
+    REQUIRE(co.IsChanged<AS::gps::position>());
+    REQUIRE(co.Get<AS::gps::position>().speed == 50.0f);
+    REQUIRE(&co.Get<AS::gps::position>() == app_state.Get<AS::gps::position>().get());
 
-    REQUIRE(state_cache.Pull().IsChanged<AS::position>() == false);
+    REQUIRE(state_cache.Pull().IsChanged<AS::gps::position>() == false);
 }
 
 TEST_CASE("Listeners can be added to the application state")
@@ -713,14 +713,14 @@ TEST_CASE("structs can be changed in parts in partial snapshots")
     ApplicationState app_state;
     os::binary_semaphore sem {0};
 
-    auto listener = app_state.AttachListener<AS::position>(sem);
+    auto listener = app_state.AttachListener<AS::gps::position>(sem);
 
     WHEN("a reference is gotten, and a change is made")
     {
         {
-            auto snapshot = app_state.CheckoutPartialSnapshot<AS::position>();
+            auto snapshot = app_state.CheckoutPartialSnapshot<AS::gps::position>();
 
-            auto& p = snapshot.GetWritableReference<AS::position>();
+            auto& p = snapshot.GetWritableReference<AS::gps::position>();
 
             REQUIRE(p.speed == 0.0f);
             p.speed = 50.0f;
@@ -728,7 +728,7 @@ TEST_CASE("structs can be changed in parts in partial snapshots")
 
         THEN("the value is written back, and listeners notified")
         {
-            REQUIRE(app_state.Get<AS::position>()->speed == 50.0f);
+            REQUIRE(app_state.Get<AS::gps::position>()->speed == 50.0f);
             REQUIRE(sem.try_acquire() == true);
         }
     }
@@ -736,16 +736,16 @@ TEST_CASE("structs can be changed in parts in partial snapshots")
     WHEN("a reference is gotten, without changes")
     {
         {
-            auto snapshot = app_state.CheckoutPartialSnapshot<AS::position>();
+            auto snapshot = app_state.CheckoutPartialSnapshot<AS::gps::position>();
 
-            auto& p = snapshot.GetWritableReference<AS::position>();
+            auto& p = snapshot.GetWritableReference<AS::gps::position>();
 
             REQUIRE(p.speed == 0.0f);
         }
 
         THEN("nothing is written, and no-one is notified")
         {
-            REQUIRE(app_state.Get<AS::position>()->speed == 0.0f);
+            REQUIRE(app_state.Get<AS::gps::position>()->speed == 0.0f);
             REQUIRE(sem.try_acquire() == false);
         }
     }
@@ -907,7 +907,7 @@ TEST_CASE("Written values are converted to the type of the parameter")
 {
     ApplicationState app_state;
     os::binary_semaphore sem {0};
-    auto listener = app_state.AttachListener<AS::test_millivolts, AS::position>(sem);
+    auto listener = app_state.AttachListener<AS::test_millivolts, AS::gps::position>(sem);
 
     app_state.Set<AS::test_millivolts>(48300);
     REQUIRE(sem.try_acquire());
@@ -927,21 +927,23 @@ TEST_CASE("Written values are converted to the type of the parameter")
 
     WHEN("structs are set from braced initializers")
     {
-        app_state.Set<AS::position>({.position = {59.3293f, 18.0686f}, .speed = 50.0f});
+        app_state.Set<AS::gps::position>({.position = {59.3293f, 18.0686f}, .speed = 50.0f});
 
         THEN("the value is written")
         {
-            REQUIRE(app_state.Get<AS::position>()->speed == 50.0f);
+            REQUIRE(app_state.Get<AS::gps::position>()->speed == 50.0f);
             REQUIRE(sem.try_acquire());
         }
 
         AND_WHEN("written via a queued writer and a partial snapshot")
         {
-            app_state.CheckoutQueuedWriter<AS::position>().Set<AS::position>({.speed = 25.0f});
-            REQUIRE(app_state.Get<AS::position>()->speed == 25.0f);
+            app_state.CheckoutQueuedWriter<AS::gps::position>().Set<AS::gps::position>(
+                {.speed = 25.0f});
+            REQUIRE(app_state.Get<AS::gps::position>()->speed == 25.0f);
 
-            app_state.CheckoutPartialSnapshot<AS::position>().Set<AS::position>({.speed = 15.0f});
-            REQUIRE(app_state.Get<AS::position>()->speed == 15.0f);
+            app_state.CheckoutPartialSnapshot<AS::gps::position>().Set<AS::gps::position>(
+                {.speed = 15.0f});
+            REQUIRE(app_state.Get<AS::gps::position>()->speed == 15.0f);
         }
     }
 }

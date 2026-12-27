@@ -88,7 +88,7 @@ struct partial_state : public T...
                                         bitset_element<std::max(sizeof...(T), size_t {1})>>;
 };
 
-// The type of the value of a parameter, e.g., GpsData for AS::position
+// The type of the value of a parameter, e.g., GpsData for AS::gps::position
 template <typename S>
 using value_type_of = std::remove_cvref_t<decltype(std::declval<S&>().template GetRef<S>())>;
 

@@ -63,7 +63,7 @@ GeographicBrightnessController::OnActivation()
     if (m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
     {
         // Kept also when the fix is lost
-        m_position = m_state.Get<AS::position>()->position;
+        m_position = m_state.Get<AS::gps::position>()->position;
     }
 
     const auto mode = m_state.Get<AS::configuration::brightness_mode>();
