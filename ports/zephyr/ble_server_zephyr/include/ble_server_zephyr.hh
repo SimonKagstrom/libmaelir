@@ -3,6 +3,7 @@
 #include "hal/i_ble_server.hh"
 #include "mutex.hh"
 
+#include <atomic>
 #include <string>
 #include <vector>
 #include <zephyr/bluetooth/conn.h>
@@ -15,6 +16,9 @@
  * The service is registered at runtime (CONFIG_BT_GATT_DYNAMIC_DB), so all characteristics must
  * be added before Start(). The Zephyr callbacks run in the Bluetooth host threads, so they queue
  * events and notify, and the IBleServer callbacks are then called from PollEvents().
+ *
+ * The peer which subscribes to a notify characteristic is the one which is reported and notified.
+ * Another can be allowed as well, e.g., to use mcumgr's service for an update.
  *
  * Only one instance is supported, since the Zephyr connection callbacks have no context.
  */
@@ -39,6 +43,18 @@ public:
     void SetEnabled(bool enabled) final;
     std::optional<milliseconds> PollEvents() final;
 
+    /**
+     * @brief Accept one more connection, in addition to the regular peer. Off by default
+     *
+     * It then advertises also when connected, which takes power. Needs CONFIG_BT_MAX_CONN=2. Can
+     * be called from any thread, but only after Start().
+     */
+    void SetExtraConnectionAllowed(bool allowed);
+
+    const std::string& GetDeviceName() const;
+    /// The Bluetooth address, e.g., "C0:11:22:33:44:55". Only after Start()
+    std::string GetAddress() const;
+
 private:
     struct Characteristic
     {
@@ -61,6 +77,7 @@ private:
             kDisconnected,
             kRecycled,
             kSubscriptionChanged,
+            kExtraConnectionChanged,
             kData,
         };
 
@@ -92,6 +109,10 @@ private:
      */
     bool StartAdvertising(bool fast = true);
     void StopAdvertising();
+    void HandleExtraConnectionChanged();
+    bool ShouldAdvertise() const;
+    /// Start or stop advertising if needed
+    void UpdateAdvertising();
     /**
      * @brief Switch to the slow advertising once the fast has gone on long enough
      *
@@ -100,7 +121,9 @@ private:
     std::optional<milliseconds> SlowDownAdvertising();
 
     // Notifications fail until the peer has subscribed, so connected is reported first then
-    bool IsSubscribed() const;
+    bool IsSubscribed(bt_conn* conn) const;
+    /// Set m_conn to the subscribed connection, if there is one
+    void SelectPeer();
     void ReportConnection(bool connected);
 
     const std::string m_device_name;
@@ -112,7 +135,11 @@ private:
     bt_gatt_service m_service {};
     bt_conn_cb m_connection_callbacks {};
 
-    // Only used from the BLE handler thread
+    std::atomic_bool m_extra_connection_allowed {false};
+
+    // Only used from the BLE handler thread. All connections are referenced
+    std::vector<bt_conn*> m_connections;
+    // The subscribed peer, which is also in m_connections
     bt_conn* m_conn {nullptr};
     bool m_connection_reported {false};
     bool m_started {false};

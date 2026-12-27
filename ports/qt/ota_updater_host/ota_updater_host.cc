@@ -26,6 +26,11 @@ OtaUpdaterHost::Update(std::function<void(uint8_t)> progress)
     }
 }
 
+void
+OtaUpdaterHost::Stop()
+{
+    // Update() blocks until it's done, so there's nothing to stop
+}
 
 bool
 OtaUpdaterHost::ApplicationHasBeenUpdated() const
@@ -40,13 +45,7 @@ OtaUpdaterHost::MarkApplicationAsValid()
 }
 
 std::string
-OtaUpdaterHost::GetUpdateUrl()
+OtaUpdaterHost::GetInstructions()
 {
-    return "http://localhost";
-}
-
-std::string
-OtaUpdaterHost::GetAccessPointSsid()
-{
-    return "";
+    return "Go to http://localhost\nand upload the firmware file";
 }

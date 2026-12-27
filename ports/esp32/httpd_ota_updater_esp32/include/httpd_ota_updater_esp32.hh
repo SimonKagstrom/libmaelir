@@ -26,13 +26,16 @@ public:
 private:
     void Update(std::function<void(uint8_t)> progress) final;
 
+    void Stop() final;
+
     bool ApplicationHasBeenUpdated() const final;
 
     void MarkApplicationAsValid() final;
 
-    std::string GetUpdateUrl() final;
+    std::string GetInstructions() final;
 
-    std::string GetAccessPointSsid() final;
+    // Where to upload the firmware (e.g., "http://192.168.1.10"), or empty if not reachable
+    std::string GetUpdateUrl() const;
 
     esp_err_t IndexGetHandler(httpd_req_t* req);
     esp_err_t UpdatePostHandler(httpd_req_t* req);
@@ -45,6 +48,7 @@ private:
     std::unique_ptr<char[]> m_receive_buf;
     httpd_handle_t m_http_server {nullptr};
     bool m_application_has_been_updated {false};
+    bool m_access_point_started {false};
     std::string m_wifi_ssid;
 
     std::function<void(uint8_t)> m_progress;

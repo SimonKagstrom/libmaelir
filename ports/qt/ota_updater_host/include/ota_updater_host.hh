@@ -10,13 +10,13 @@ public:
 private:
     void Update(std::function<void(uint8_t)> progress) final;
 
+    void Stop() final;
+
     bool ApplicationHasBeenUpdated() const final;
 
     void MarkApplicationAsValid() final;
 
-    std::string GetUpdateUrl() final;
-
-    std::string GetAccessPointSsid() final;
+    std::string GetInstructions() final;
 
     const bool m_updated;
 };

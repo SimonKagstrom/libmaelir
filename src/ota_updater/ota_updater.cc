@@ -1,41 +1,29 @@
 #include "ota_updater.hh"
 
-#include <fmt/format.h>
 #include <mutex>
+#include <utility>
 
-OtaUpdater::OtaUpdater(hal::IOtaUpdater& updater, ApplicationState& application_state)
+OtaUpdater::OtaUpdater(hal::IOtaUpdater& updater,
+                       ApplicationState& application_state,
+                       PostOffice<MSG::AllMessages>& post_office,
+                       std::optional<milliseconds> timeout)
     : m_updater(updater)
     , m_application_state(application_state)
-    , m_has_been_updated(m_updater.ApplicationHasBeenUpdated())
-    , m_state_listener(application_state.AttachListener<AS::ota::active>(*this))
+    , m_timeout(timeout)
+    , m_mailbox(post_office.Subscribe<MSG::application_is_valid>(*this))
+    , m_state_listener(application_state.AttachListener<AS::ota::active, AS::ota::progress>(*this))
     , m_progress([](auto) { /* Do nothing by default */ })
+    , m_has_been_updated(m_updater.ApplicationHasBeenUpdated())
 {
-    if (m_has_been_updated)
-    {
-        // Wait 10s and then mark the application as valid if it has been updated
-        m_application_valid_timer = StartTimer(10s, [this]() {
-            m_updater.MarkApplicationAsValid();
-            return std::nullopt;
-        });
-    }
+    // Already here, to be set when the other threads start
+    m_application_state.Set<AS::ota::application_updated>(m_has_been_updated);
 }
 
 std::string
 OtaUpdater::GetInstructions() const
 {
-    const auto url = m_updater.GetUpdateUrl();
-
-    if (url.empty())
-    {
-        return "Waiting for the Wifi connection...";
-    }
-
-    if (const auto ssid = m_updater.GetAccessPointSsid(); !ssid.empty())
-    {
-        return fmt::format("Connect to the Wifi AP {}\nand go to {}", ssid, url);
-    }
-
-    return fmt::format("Go to {}\nand upload the firmware file", url);
+    // Context: Probably another thread
+    return m_updater.GetInstructions();
 }
 
 bool
@@ -48,29 +36,72 @@ OtaUpdater::ApplicationHasBeenUpdated() const
 std::optional<milliseconds>
 OtaUpdater::OnActivation()
 {
-    std::optional<milliseconds> out = std::nullopt;
-
-    if (m_doing_update)
-    {
-        // Awake regularly while doing the update
-        out = 10ms;
-    }
-    else
-    {
-        if (m_application_state.Get<AS::ota::active>())
+    m_mailbox->Collect().On<MSG::application_is_valid>([this]() {
+        if (m_has_been_updated && !std::exchange(m_marked_as_valid, true))
         {
-            m_doing_update = true;
-            m_application_state.Set<AS::ota::progress>(0);
-            m_updater.Update([this](auto progress) {
-                m_application_state.Set<AS::ota::progress>(progress);
+            m_updater.MarkApplicationAsValid();
+        }
+    });
 
-                std::scoped_lock lock(m_mutex);
-                m_progress(progress);
-            });
+    if (const auto active = m_application_state.Get<AS::ota::active>(); active != m_doing_update)
+    {
+        m_doing_update = active;
+        if (active)
+        {
+            StartUpdate();
+        }
+        else
+        {
+            StopUpdate();
         }
     }
+    else if (m_doing_update &&
+             m_application_state.Get<AS::ota::progress>() != m_last_progress)
+    {
+        RestartTimeout();
+    }
 
-    return out;
+    return std::nullopt;
+}
+
+void
+OtaUpdater::StartUpdate()
+{
+    m_application_state.Set<AS::ota::progress>(0);
+    // Before the update, which might block
+    RestartTimeout();
+
+    m_updater.Update([this](auto progress) {
+        m_application_state.Set<AS::ota::progress>(progress);
+
+        std::scoped_lock lock(m_mutex);
+        m_progress(progress);
+    });
+}
+
+void
+OtaUpdater::StopUpdate()
+{
+    m_timeout_timer = nullptr;
+    m_updater.Stop();
+    m_application_state.Set<AS::ota::progress>(0);
+}
+
+void
+OtaUpdater::RestartTimeout()
+{
+    m_last_progress = m_application_state.Get<AS::ota::progress>();
+    if (!m_timeout)
+    {
+        return;
+    }
+
+    m_timeout_timer = StartTimer(*m_timeout, [this]() {
+        // Stopped by the state change, as when it's cleared by others
+        m_application_state.Set<AS::ota::active>(false);
+
+        return std::nullopt;
+    });
 }
 
 ListenerCookie

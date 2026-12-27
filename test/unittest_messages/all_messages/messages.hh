@@ -4,6 +4,7 @@
 #include "common_messages.hh"
 #include "gadget_bridge_messages.hh"
 #include "message_helpers.hh"
+#include "ota_messages.hh"
 #include "unittest_messages.hh"
 
 #include <cstddef>
@@ -12,7 +13,8 @@
 namespace MSG
 {
 
-using AllMessages = ConcatMessages<CommonMessages, GadgetBridgeMessages, UnittestMessages>;
+using AllMessages =
+    ConcatMessages<CommonMessages, GadgetBridgeMessages, OtaMessages, UnittestMessages>;
 
 constexpr auto kMessageCount = std::tuple_size_v<AllMessages>;
 

@@ -81,6 +81,7 @@ add_executable(unittest_libmaelir
     test_nvm_host.cc
     test_nvm_key_name.cc
     test_opportunistic_scheduler.cc
+    test_ota_updater.cc
     test_painter.cc
     test_power_lock.cc
     test_pwm_display_brightness.cc
@@ -119,6 +120,8 @@ target_link_libraries(unittest_libmaelir
     nvm_host
     opportunistic_semaphore
     os_unittest
+    ota_application_state
+    ota_updater
     painter
     post_office
     pwm_display_brightness

@@ -113,13 +113,25 @@ TargetHttpdOtaUpdater::ApplicationHasBeenUpdated() const
 }
 
 std::string
-TargetHttpdOtaUpdater::GetAccessPointSsid()
+TargetHttpdOtaUpdater::GetInstructions()
 {
-    return m_wifi_ssid;
+    const auto url = GetUpdateUrl();
+
+    if (url.empty())
+    {
+        return "Waiting for the Wifi connection...";
+    }
+
+    if (m_mode == Mode::kAccessPoint)
+    {
+        return fmt::format("Connect to the Wifi AP {}\nand go to {}", m_wifi_ssid, url);
+    }
+
+    return fmt::format("Go to {}\nand upload the firmware file", url);
 }
 
 std::string
-TargetHttpdOtaUpdater::GetUpdateUrl()
+TargetHttpdOtaUpdater::GetUpdateUrl() const
 {
     if (m_mode == Mode::kAccessPoint)
     {
@@ -289,9 +301,11 @@ TargetHttpdOtaUpdater::Update(std::function<void(uint8_t)> progress)
     m_progress = progress;
     m_receive_buf = std::make_unique<char[]>(kBufSize);
 
-    if (m_mode == Mode::kAccessPoint)
+    // Left on by Stop(), and can only be initialized once
+    if (m_mode == Mode::kAccessPoint && !m_access_point_started)
     {
         ESP_ERROR_CHECK(SoftApInit());
+        m_access_point_started = true;
     }
     ESP_ERROR_CHECK(HttpServerInit());
 
@@ -306,4 +320,17 @@ TargetHttpdOtaUpdater::Update(std::function<void(uint8_t)> progress)
             esp_ota_mark_app_valid_cancel_rollback();
         }
     }
+}
+
+void
+TargetHttpdOtaUpdater::Stop()
+{
+    if (m_http_server == nullptr)
+    {
+        return;
+    }
+
+    // Waits for an upload in progress, if any
+    httpd_stop(m_http_server);
+    m_http_server = nullptr;
 }

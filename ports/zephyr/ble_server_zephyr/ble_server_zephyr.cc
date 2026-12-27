@@ -3,6 +3,7 @@
 #include "debug_assert.hh"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <mutex>
 #include <ranges>
@@ -170,10 +171,7 @@ BleServerZephyr::Start(IEventNotifier& notifier)
     }
 
     RegisterService();
-    if (m_enabled)
-    {
-        StartAdvertising();
-    }
+    UpdateAdvertising();
 }
 
 void
@@ -191,20 +189,44 @@ BleServerZephyr::SetEnabled(bool enabled)
         return;
     }
 
+    UpdateAdvertising();
     if (!enabled)
     {
-        StopAdvertising();
-        if (m_conn)
+        // Reported when the disconnected event arrives
+        for (auto conn : m_connections)
         {
-            // Reported when the disconnected event arrives
-            bt_conn_disconnect(m_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+            bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
         }
     }
-    else if (m_conn == nullptr)
-    {
-        // Fails if the last connection isn't recycled yet, and is then retried when it is
-        StartAdvertising();
-    }
+}
+
+void
+BleServerZephyr::SetExtraConnectionAllowed(bool allowed)
+{
+    // Context: Probably another thread
+    m_extra_connection_allowed = allowed;
+    PushEvent({.type = Event::Type::kExtraConnectionChanged});
+}
+
+const std::string&
+BleServerZephyr::GetDeviceName() const
+{
+    return m_device_name;
+}
+
+std::string
+BleServerZephyr::GetAddress() const
+{
+    // Context: Probably another thread
+    bt_addr_le_t address {};
+    size_t count = 1;
+    bt_id_get(&address, &count);
+
+    // Without the type, which bt_addr_le_to_str adds
+    std::array<char, BT_ADDR_STR_LEN> address_string {};
+    bt_addr_to_str(&address.a, address_string.data(), address_string.size());
+
+    return address_string.data();
 }
 
 std::optional<milliseconds>
@@ -221,50 +243,51 @@ BleServerZephyr::PollEvents()
         switch (event.type)
         {
         case Event::Type::kConnected:
-            if (m_conn)
-            {
-                bt_conn_unref(m_conn);
-            }
-            m_conn = event.conn;
+            m_connections.push_back(event.conn);
             // Advertising stops on a connection
             m_advertising = false;
             m_fast_advertising_start = std::nullopt;
             if (!m_enabled)
             {
                 // Connected while advertising was being stopped
-                bt_conn_disconnect(m_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+                bt_conn_disconnect(event.conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
                 break;
             }
             // Already subscribed if restored from a bond, or without notify characteristics
-            if (IsSubscribed())
-            {
-                ReportConnection(true);
-            }
+            SelectPeer();
+            // For the extra connection
+            UpdateAdvertising();
             break;
 
         case Event::Type::kSubscriptionChanged:
-            if (m_enabled && m_conn && IsSubscribed())
-            {
-                ReportConnection(true);
-            }
+            SelectPeer();
             break;
 
         case Event::Type::kDisconnected:
-            if (event.conn != m_conn)
+            if (std::erase(m_connections, event.conn) == 0)
             {
                 break;
             }
+            if (event.conn == m_conn)
+            {
+                m_conn = nullptr;
+                ReportConnection(false);
+            }
+            if (m_connections.empty())
+            {
+                // Started again, fast, when recycled
+                StopAdvertising();
+            }
             // Recycles the connection object, after which advertising can be restarted
-            bt_conn_unref(m_conn);
-            m_conn = nullptr;
-            ReportConnection(false);
+            bt_conn_unref(event.conn);
             break;
 
         case Event::Type::kRecycled:
-            if (m_enabled && m_conn == nullptr && !m_advertising)
-            {
-                StartAdvertising();
-            }
+            UpdateAdvertising();
+            break;
+
+        case Event::Type::kExtraConnectionChanged:
+            HandleExtraConnectionChanged();
             break;
 
         case Event::Type::kData:
@@ -277,10 +300,54 @@ BleServerZephyr::PollEvents()
     return SlowDownAdvertising();
 }
 
+void
+BleServerZephyr::HandleExtraConnectionChanged()
+{
+    if (m_extra_connection_allowed)
+    {
+        // Restarted below with the fast advertising, to be quick to find
+        StopAdvertising();
+    }
+    else if (m_conn)
+    {
+        for (auto conn : m_connections)
+        {
+            if (conn != m_conn)
+            {
+                bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+            }
+        }
+    }
+
+    UpdateAdvertising();
+}
+
+bool
+BleServerZephyr::ShouldAdvertise() const
+{
+    const size_t max_connections = m_extra_connection_allowed ? 2 : 1;
+
+    return m_enabled && m_connections.size() < max_connections;
+}
+
+void
+BleServerZephyr::UpdateAdvertising()
+{
+    if (!ShouldAdvertise())
+    {
+        StopAdvertising();
+    }
+    else if (!m_advertising)
+    {
+        // Fails if the last connection isn't recycled yet, and is then retried when it is
+        StartAdvertising();
+    }
+}
+
 std::optional<milliseconds>
 BleServerZephyr::SlowDownAdvertising()
 {
-    if (!m_fast_advertising_start || !m_enabled || m_conn)
+    if (!m_fast_advertising_start || !ShouldAdvertise())
     {
         m_fast_advertising_start = std::nullopt;
         return std::nullopt;
@@ -305,15 +372,32 @@ BleServerZephyr::SlowDownAdvertising()
 }
 
 bool
-BleServerZephyr::IsSubscribed() const
+BleServerZephyr::IsSubscribed(bt_conn* conn) const
 {
     auto notify_characteristics =
         m_characteristics | std::views::filter([](const auto& c) { return c.notify; });
 
     return std::ranges::empty(notify_characteristics) ||
-           std::ranges::any_of(notify_characteristics, [this](const auto& c) {
-               return bt_gatt_is_subscribed(m_conn, c.value_attribute, BT_GATT_CCC_NOTIFY);
+           std::ranges::any_of(notify_characteristics, [conn](const auto& c) {
+               return bt_gatt_is_subscribed(conn, c.value_attribute, BT_GATT_CCC_NOTIFY);
            });
+}
+
+void
+BleServerZephyr::SelectPeer()
+{
+    if (!m_enabled || m_conn)
+    {
+        return;
+    }
+
+    auto it =
+        std::ranges::find_if(m_connections, [this](auto conn) { return IsSubscribed(conn); });
+    if (it != m_connections.end())
+    {
+        m_conn = *it;
+        ReportConnection(true);
+    }
 }
 
 void

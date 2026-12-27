@@ -18,14 +18,19 @@ public:
     /// Mark the currently running application as valid (disable rollback)
     virtual void MarkApplicationAsValid() = 0;
 
-    /// Return where to upload the firmware (e.g., "http://192.168.1.10"), or empty if not reachable
-    virtual std::string GetUpdateUrl() = 0;
+    /// Return what the user should do to update, to show on the display. Can change, e.g., when the
+    /// Wifi is connected
+    virtual std::string GetInstructions() = 0;
 
-    /// Return the name of the Wifi access point to connect to, or empty if using an existing network
-    virtual std::string GetAccessPointSsid() = 0;
-
-    /// Perform the update. This might be a blocking call. The progress is reported in percent
+    /**
+     * @brief Accept an update. This might be a blocking call
+     *
+     * @param progress called with the progress in percent, possibly from another thread
+     */
     virtual void Update(std::function<void(uint8_t)> progress) = 0;
+
+    /// Stop accepting an update, after which Update() can be called again
+    virtual void Stop() = 0;
 };
 
 } // namespace hal

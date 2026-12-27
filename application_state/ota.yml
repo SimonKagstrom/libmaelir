@@ -4,6 +4,11 @@ parameters:
     active:
       type: bool
 
+    # This is the first start of a new application, set at startup. Rolled back at the next reset
+    # unless it's marked as valid
+    application_updated:
+      type: bool
+
     # Of the update in progress, in percent (0..100)
     progress:
       type: uint8_t
@@ -11,4 +16,5 @@ parameters:
 application_state:
   ota:
     active: false
+    application_updated: false
     progress: 0
