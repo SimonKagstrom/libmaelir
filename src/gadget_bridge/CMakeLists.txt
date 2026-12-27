@@ -29,4 +29,7 @@ PUBLIC
     messages
     post_office
     track_file
+PRIVATE
+    # Its parameters, added to the application's state
+    libmaelir_gadget_bridge_application_state
 )

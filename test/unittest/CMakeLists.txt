@@ -17,8 +17,7 @@ add_subdirectory(libmaelir_target_unittest)
 
 add_library(libmaelir_target ALIAS libmaelir_target_unittest)
 
-# The parameters for test_application_state.cc. Applications add it to the base of their unittest
-# state
+# The parameters for test_application_state.cc, added to the state by linking it below
 declare_application_state(libmaelir_unittest_parameters
     FILES
         unittest_parameters.yml
@@ -29,17 +28,16 @@ INTERFACE
     include
 )
 
-# Only the common, GadgetBridge and test state and messages. When built from an application's
-# unittests, the application's (which must include these) are used instead
+# Only the common state, and what the tests link (below), and messages. When built from an
+# application's unittests, the application's are used instead (which must include the messages)
 if(NOT TARGET generated_application_state)
     generate_application_state(libmaelir_unittest_application_state
         BASE
             libmaelir_application_state
-            libmaelir_gadget_bridge_application_state
-            libmaelir_unittest_parameters
     )
     add_library(generated_application_state ALIAS libmaelir_unittest_application_state)
 endif()
+application_state_programs(generated_application_state unittest_libmaelir)
 if(NOT TARGET messages)
     add_library(messages ALIAS unittest_all_messages)
 endif()
@@ -112,6 +110,7 @@ target_link_libraries(unittest_libmaelir
     json_object
     kx022
     lamp_state_machine_base
+    libmaelir_unittest_parameters
     mock_filesystem
     nmea_parser
     nvm_host

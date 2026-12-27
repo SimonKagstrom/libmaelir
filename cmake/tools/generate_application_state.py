@@ -353,11 +353,14 @@ if __name__ == "__main__":
         os.path.dirname(os.path.abspath(__file__)), "..", "templates"
     )
     output_directory = sys.argv[1]
-    input_files = sys.argv[2:]
+    # Each file once, e.g., if several states have the same base
+    input_files = list(dict.fromkeys(os.path.realpath(f) for f in sys.argv[2:]))
 
     os.makedirs(output_directory, exist_ok=True)
 
     parameters = {}
+    # Where each parameter was declared, for the error if declared again
+    declared_in = {}
     # For all of the group, also when it's extended in other files
     group_settings = {"persistent": {}, "in_place": {}}
     cpp_includes = []
@@ -379,6 +382,9 @@ if __name__ == "__main__":
                 for setting in group_settings:
                     if not isinstance(param.get(setting, False), bool):
                         fail(f"Invalid {setting} in {input_file}: {name}")
+                if name in declared_in:
+                    fail(f"{name} is declared in both {declared_in[name]} and {input_file}")
+                declared_in[name] = input_file
                 parameters[name] = Parameter(
                     name, param["type"], param.get("persistent"), param.get("in_place")
                 )
@@ -396,18 +402,20 @@ if __name__ == "__main__":
 
             application_state_raw.append(data["application_state"])
 
-    # Resolve the application state
-    application_state = []
+    # Resolve the application state. A later default value (e.g., from the application's own
+    # files, which come last) replaces an earlier one
+    application_state_by_name = {}
     for default_values in application_state_raw:
         for name, default_value in flatten_default_values(default_values, parameters):
-            application_state.append(
-                ApplicationStateParameter(name, parameters[name], default_value)
+            application_state_by_name[name] = ApplicationStateParameter(
+                name, parameters[name], default_value
             )
+    application_state = list(application_state_by_name.values())
 
     orphans = [
         param
         for param in parameters.values()
-        if param not in [asp.parameter for asp in application_state]
+        if param.name not in application_state_by_name
     ]
     for param in orphans:
         param.is_orphan = True

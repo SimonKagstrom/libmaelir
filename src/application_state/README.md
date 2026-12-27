@@ -13,10 +13,27 @@ declare_application_state(common_state FILES parameters_common.yml)
 generate_application_state(my_state BASE common_state FILES parameters.yml application_state.yml)
 ```
 
-The base files come before the own files (in the order of the bases), and relative paths are
-from the calling directory. The bases are linked, so their usage requirements (include
-directories etc) come along. They can be defined before or after, since their files are only
-looked up at generate time.
+Parts of the state can also come with the modules which use them, by linking:
+
+```cmake
+target_link_libraries(gadget_bridge PRIVATE libmaelir_gadget_bridge_application_state)
+```
+
+For this, the program(s) using the state must be registered:
+
+```cmake
+application_state_programs(my_state my_program)
+```
+
+At the end of the configuration, the link graphs of the state and its programs are walked, and
+the files of all declared states found are included. Dependencies come before the libraries
+linking them, and the own files of the generated state come last. A parameter must be declared
+in one file only, but a later default value overrides an earlier one, e.g., to set
+project-specific defaults.
+
+Relative paths are from the calling directory. The bases, and the states found by linking, are
+linked to the generated state, so their usage requirements (include directories etc) come along.
+They can be defined before or after, since their files are only looked up at the end.
 
 ## Groups
 

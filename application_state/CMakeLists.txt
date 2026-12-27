@@ -1,6 +1,6 @@
 include(../cmake/generate_application_state.cmake)
 
-# Only a base for the application's state, see generate_application_state()
+# The common parameters, a base for the application's state. See generate_application_state()
 declare_application_state(libmaelir_application_state
     FILES
         parameters_common.yml
@@ -17,7 +17,7 @@ INTERFACE
     include
 )
 
-# For applications using GadgetBridge, as an additional base (after libmaelir_application_state)
+# Linked by gadget_bridge (and what else uses its parameters), which adds it to the state
 declare_application_state(libmaelir_gadget_bridge_application_state
     FILES
         gadget_bridge.yml
