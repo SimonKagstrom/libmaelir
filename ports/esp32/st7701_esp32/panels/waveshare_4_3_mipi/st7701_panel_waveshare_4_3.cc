@@ -155,7 +155,8 @@ constexpr st7701::MipiPanel kPanel {
             .vsync_back_porch = 2,
             .vsync_front_porch = 12,
         },
-    .dpi_clock_freq_mhz = 36,
+    // 240 MHz / 9, i.e., 56 Hz. Leaves time for a full-screen PPA rotation (~15 ms) every refresh
+    .dpi_clock_freq_mhz = 27,
     .num_data_lanes = 2,
     .lane_bit_rate_mbps = 1000,
     .rgb_element_order = LCD_RGB_ELEMENT_ORDER_RGB,
