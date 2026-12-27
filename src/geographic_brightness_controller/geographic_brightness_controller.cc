@@ -1,4 +1,4 @@
-#include "brightness_controller.hh"
+#include "geographic_brightness_controller.hh"
 
 #include "sun_elevation.hh"
 
@@ -44,10 +44,10 @@ AutoBrightnessLevel(float sun_elevation, bool sun_rising, std::optional<Brightne
 }
 
 
-BrightnessController::BrightnessController(hal::IDisplayBrightness& display,
-                                           ApplicationState& state,
-                                           const Levels& levels,
-                                           const GpsPosition& fallback_position)
+GeographicBrightnessController::GeographicBrightnessController(hal::IDisplayBrightness& display,
+                                                               ApplicationState& state,
+                                                               const Levels& levels,
+                                                               const GpsPosition& fallback_position)
     : m_display(display)
     , m_state(state)
     , m_levels(levels)
@@ -58,7 +58,7 @@ BrightnessController::BrightnessController(hal::IDisplayBrightness& display,
 }
 
 std::optional<milliseconds>
-BrightnessController::OnActivation()
+GeographicBrightnessController::OnActivation()
 {
     if (m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid)
     {
@@ -101,7 +101,7 @@ BrightnessController::OnActivation()
 }
 
 uint8_t
-BrightnessController::AutoBrightness()
+GeographicBrightnessController::AutoBrightness()
 {
     const auto utc = m_state.Get<AS::clock>();
     if (utc == 0)
@@ -119,7 +119,7 @@ BrightnessController::AutoBrightness()
 }
 
 uint8_t
-BrightnessController::LevelPercent(BrightnessLevel level) const
+GeographicBrightnessController::LevelPercent(BrightnessLevel level) const
 {
     switch (level)
     {

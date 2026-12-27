@@ -73,6 +73,6 @@ parameters:
 
   # Settings. The application can add its own to the group
   configuration:
-    # The display brightness, see BrightnessController
+    # The display brightness, see GeographicBrightnessController
     brightness_mode:
       type: enum BrightnessMode

@@ -29,7 +29,7 @@ AutoBrightnessLevel(float sun_elevation, bool sun_rising, std::optional<Brightne
  * follows the sun elevation at the current position (the fallback position until there is a GPS
  * fix), and is re-evaluated when AS::clock changes, i.e., once a minute.
  */
-class BrightnessController : public PooledThreadBase
+class GeographicBrightnessController : public PooledThreadBase
 {
 public:
     /// The display brightness in percent for each level, depending on the display
@@ -44,10 +44,10 @@ public:
         uint8_t day;
     };
 
-    BrightnessController(hal::IDisplayBrightness& display,
-                         ApplicationState& state,
-                         const Levels& levels,
-                         const GpsPosition& fallback_position);
+    GeographicBrightnessController(hal::IDisplayBrightness& display,
+                                   ApplicationState& state,
+                                   const Levels& levels,
+                                   const GpsPosition& fallback_position);
 
     std::optional<milliseconds> OnActivation() final;
 

@@ -1,4 +1,4 @@
-#include "brightness_controller.hh"
+#include "geographic_brightness_controller.hh"
 #include "hal/mock/mock_display_brightness.hh"
 #include "job_pool_thread.hh"
 #include "mock_time.hh"
@@ -47,7 +47,7 @@ MinMaxElevation(uint32_t day_start, const GpsPosition& position)
 }
 
 // Not the defaults of any display, to see that they are used
-constexpr auto kLevels = BrightnessController::Levels {
+constexpr auto kLevels = GeographicBrightnessController::Levels {
     .night = 7,
     .dusk = 25,
     .low_sun = 50,
@@ -74,7 +74,7 @@ public:
     // After the display expectations are set
     void Start()
     {
-        job_pool.AttachPooledThread(std::make_unique<BrightnessController>(
+        job_pool.AttachPooledThread(std::make_unique<GeographicBrightnessController>(
             display, state, kLevels, kStockholm));
         SetThread(&job_pool);
 
@@ -96,7 +96,7 @@ public:
 
 } // namespace
 
-TEST_SUITE_BEGIN("brightness_controller");
+TEST_SUITE_BEGIN("geographic_brightness_controller");
 
 TEST_CASE("the sun elevation follows the seasons")
 {
@@ -222,7 +222,7 @@ TEST_CASE("the auto level only moves in the direction of the sun")
 
 TEST_CASE_FIXTURE(Fixture, "the manual brightness modes are constant")
 {
-    BrightnessController controller(display, state, kLevels, kStockholm);
+    GeographicBrightnessController controller(display, state, kLevels, kStockholm);
     state.Set<AS::clock>(kWinterSolstice);
 
     state.Set<AS::configuration::brightness_mode>(BrightnessMode::kLow);
@@ -246,7 +246,7 @@ TEST_CASE_FIXTURE(Fixture, "the manual brightness modes are constant")
 TEST_CASE_FIXTURE(Fixture, "auto brightness is max until the time is known")
 {
     state.Set<AS::configuration::brightness_mode>(BrightnessMode::kAuto);
-    BrightnessController controller(display, state, kLevels, kStockholm);
+    GeographicBrightnessController controller(display, state, kLevels, kStockholm);
 
     {
         REQUIRE_CALL(display, SetBrightness(kLevels.day));
@@ -262,7 +262,7 @@ TEST_CASE_FIXTURE(Fixture, "auto brightness is max until the time is known")
 TEST_CASE_FIXTURE(Fixture, "auto brightness follows the sun through the day")
 {
     state.Set<AS::configuration::brightness_mode>(BrightnessMode::kAuto);
-    BrightnessController controller(display, state, kLevels, kStockholm);
+    GeographicBrightnessController controller(display, state, kLevels, kStockholm);
 
     std::vector<uint8_t> changes;
     ALLOW_CALL(display, SetBrightness(_)).LR_SIDE_EFFECT({
@@ -299,7 +299,7 @@ TEST_CASE_FIXTURE(Fixture,
 
     WHEN("there is no GPS fix")
     {
-        BrightnessController controller(display, state, kLevels, kNewYork);
+        GeographicBrightnessController controller(display, state, kLevels, kNewYork);
 
         REQUIRE_CALL(display, SetBrightness(kLevels.day));
         controller.OnActivation();
@@ -308,7 +308,7 @@ TEST_CASE_FIXTURE(Fixture,
     WHEN("there is a GPS fix")
     {
         SetGpsFix(kNewYork);
-        BrightnessController controller(display, state, kLevels, kStockholm);
+        GeographicBrightnessController controller(display, state, kLevels, kStockholm);
 
         REQUIRE_CALL(display, SetBrightness(kLevels.day));
         controller.OnActivation();

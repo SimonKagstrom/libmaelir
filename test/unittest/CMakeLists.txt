@@ -68,12 +68,12 @@ add_executable(unittest_libmaelir
     test_active_time_recorder.cc
     test_application_state.cc
     test_ble_connection.cc
-    test_brightness_controller.cc
     test_calendar.cc
     test_clock_handler.cc
     test_cohen_sutherland.cc
     test_distance_string.cc
     test_filesystem.cc
+    test_geographic_brightness_controller.cc
     test_hourly_histogram.cc
     test_hourly_histogram_enabler.cc
     test_json_object.cc
@@ -100,11 +100,11 @@ target_link_libraries(unittest_libmaelir
     application_state
     base_thread
     ble_connection
-    brightness_controller
     clock_handler
     cohen_sutherland
     doctest::doctest
     gadget_bridge
+    geographic_brightness_controller
     hourly_histogram
     hourly_histogram_threads
     job_pool_thread
