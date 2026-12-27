@@ -40,9 +40,9 @@ public:
         RunLoopWhileReady();
     }
 
-    void SetNightMode(bool night_mode)
+    void SetStandbyMode(bool standby_mode)
     {
-        state.Set<AS::night_mode>(night_mode);
+        state.Set<AS::standby_mode>(standby_mode);
         RunLoopWhileReady();
     }
 
@@ -365,13 +365,13 @@ TEST_CASE_FIXTURE(Fixture, "the GPS time has priority over the network time")
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "the clock doesn't tick in night mode")
+TEST_CASE_FIXTURE(Fixture, "the clock doesn't tick in standby mode")
 {
     SendTime(kTime);
 
-    WHEN("night mode is entered")
+    WHEN("standby mode is entered")
     {
-        SetNightMode(true);
+        SetStandbyMode(true);
         AdvanceTimeAndRunLoop(1h);
 
         THEN("the clock is unchanged")
@@ -379,10 +379,10 @@ TEST_CASE_FIXTURE(Fixture, "the clock doesn't tick in night mode")
             CHECK(state.Get<AS::clock>() == kTime);
         }
 
-        AND_WHEN("night mode is left in the middle of a second")
+        AND_WHEN("standby mode is left in the middle of a second")
         {
             AdvanceTimeAndRunLoop(500ms);
-            SetNightMode(false);
+            SetStandbyMode(false);
 
             THEN("the clock is updated immediately, to the second")
             {
@@ -400,12 +400,12 @@ TEST_CASE_FIXTURE(Fixture, "the clock doesn't tick in night mode")
     }
 }
 
-TEST_CASE_FIXTURE(Fixture, "night mode before a time is received")
+TEST_CASE_FIXTURE(Fixture, "standby mode before a time is received")
 {
     AdvanceTimeAndRunLoop(5s);
-    SetNightMode(true);
+    SetStandbyMode(true);
     AdvanceTimeAndRunLoop(1h);
-    SetNightMode(false);
+    SetStandbyMode(false);
 
     THEN("the clock stays unset")
     {
@@ -494,9 +494,9 @@ TEST_CASE_FIXTURE(Fixture, "the uptime is updated once a minute")
         }
     }
 
-    WHEN("night mode is entered")
+    WHEN("standby mode is entered")
     {
-        SetNightMode(true);
+        SetStandbyMode(true);
         AdvanceTimeAndRunLoop(8h);
 
         THEN("it isn't updated, so that the CPU can sleep")
@@ -507,7 +507,7 @@ TEST_CASE_FIXTURE(Fixture, "the uptime is updated once a minute")
 
         AND_WHEN("it's left")
         {
-            SetNightMode(false);
+            SetStandbyMode(false);
 
             THEN("it's updated immediately, and then once a minute")
             {
@@ -523,12 +523,12 @@ TEST_CASE_FIXTURE(Fixture, "the uptime continues when the time stamp wraps")
 {
     constexpr auto kLast = milliseconds(std::numeric_limits<uint32_t>::max());
 
-    // Every 20 days, as when leaving night mode. It wraps after ~49 days
+    // Every 20 days, as when leaving standby mode. It wraps after ~49 days
     for (auto i = 1; i <= 10; i++)
     {
-        SetNightMode(true);
+        SetStandbyMode(true);
         AdvanceTime(24h * 20);
-        SetNightMode(false);
+        SetStandbyMode(false);
         CHECK(state.Get<AS::uptime>() == 10s + 24h * 20 * i);
     }
     CHECK(state.Get<AS::uptime>() > std::chrono::duration_cast<seconds>(kLast));

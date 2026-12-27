@@ -5,7 +5,7 @@
 ClockHandler::ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>& post_office)
     : m_state(state)
     , m_mailbox(post_office.Subscribe<MSG::network_time>(*this))
-    , m_state_listener(m_state.AttachListener<AS::gps::utc, AS::night_mode>(*this))
+    , m_state_listener(m_state.AttachListener<AS::gps::utc, AS::standby_mode>(*this))
     , m_state_cache(m_state)
 {
 }
@@ -40,8 +40,8 @@ ClockHandler::OnActivation()
             SetTime(gps_utc);
             StartTimerTick();
         })
-        .OnNewValue<AS::night_mode>([this](auto night_mode) {
-            if (night_mode)
+        .OnNewValue<AS::standby_mode>([this](auto standby_mode) {
+            if (standby_mode)
             {
                 m_tick_timer = nullptr;
             }

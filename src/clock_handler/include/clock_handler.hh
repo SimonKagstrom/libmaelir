@@ -18,8 +18,8 @@
  *
  * In AS::demo_mode, the minute ticks don't update AS::clock, which is then set by the demo.
  *
- * In AS::night_mode, the clock doesn't tick, so that the CPU can sleep. It's updated
- * immediately when night mode is left.
+ * In AS::standby_mode, the clock doesn't tick, so that the CPU can sleep. It's updated
+ * immediately when standby mode is left.
  *
  * Also keeps AS::uptime updated once a minute, with the same ticks. These start directly, without
  * a received time.
@@ -49,7 +49,7 @@ private:
     os::TimerHandle m_tick_timer;
 
     ListenerCookie m_state_listener;
-    ApplicationState::PartialReadOnlyCache<AS::gps::utc, AS::night_mode> m_state_cache;
+    ApplicationState::PartialReadOnlyCache<AS::gps::utc, AS::standby_mode> m_state_cache;
 
     uint32_t m_utc {0};
     // The time stamp of the last update, and the time since then not yet added to m_utc

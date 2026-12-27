@@ -1,6 +1,6 @@
 application_state:
   demo_mode: false
-  night_mode: false
+  standby_mode: false
   wifi:
     enabled: true
     connected: false
@@ -12,7 +12,9 @@ application_state:
     status: GpsStatus::kSilent
     utc: 0
   position: {}
-  ota_update_active: false
+  ota:
+    active: false
+    progress: 0
   software_version: ""
   clock: 0
   uptime: 0s

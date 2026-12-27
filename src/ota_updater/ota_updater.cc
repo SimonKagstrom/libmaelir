@@ -7,7 +7,7 @@ OtaUpdater::OtaUpdater(hal::IOtaUpdater& updater, ApplicationState& application_
     : m_updater(updater)
     , m_application_state(application_state)
     , m_has_been_updated(m_updater.ApplicationHasBeenUpdated())
-    , m_state_listener(application_state.AttachListener<AS::ota_update_active>(*this))
+    , m_state_listener(application_state.AttachListener<AS::ota::active>(*this))
     , m_progress([](auto) { /* Do nothing by default */ })
 {
     if (m_has_been_updated)
@@ -57,10 +57,13 @@ OtaUpdater::OnActivation()
     }
     else
     {
-        if (m_application_state.Get<AS::ota_update_active>())
+        if (m_application_state.Get<AS::ota::active>())
         {
             m_doing_update = true;
+            m_application_state.Set<AS::ota::progress>(0);
             m_updater.Update([this](auto progress) {
+                m_application_state.Set<AS::ota::progress>(progress);
+
                 std::scoped_lock lock(m_mutex);
                 m_progress(progress);
             });

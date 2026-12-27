@@ -35,15 +35,21 @@ parameters:
     type: bool
 
   # Nothing is shown, so periodic work can stop. E.g., the clock doesn't tick, and is updated
-  # when night mode is left
-  night_mode:
+  # when standby mode is left
+  standby_mode:
     type: bool
 
   position:
     type: struct GpsData
 
-  ota_update_active:
-    type: bool
+  ota:
+    # Set to start the update
+    active:
+      type: bool
+
+    # Of the update in progress, in percent (0..100)
+    progress:
+      type: uint8_t
 
   # Of the application, which sets it at startup (e.g., from git_version_header()). Empty if unknown
   software_version:
@@ -53,7 +59,8 @@ parameters:
   clock:
     type: uint32_t
 
-  # Since the boot. Updated once a minute, but not in night mode. Doesn't wrap like the time stamp
+  # Since the boot. Updated once a minute, but not in standby mode. Doesn't wrap like the time
+  # stamp
   uptime:
     type: seconds
 

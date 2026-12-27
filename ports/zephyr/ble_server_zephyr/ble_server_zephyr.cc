@@ -17,7 +17,7 @@ const bt_uuid_16 kCharacteristicUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CHRC_VAL};
 const bt_uuid_16 kCccUuid {{BT_UUID_TYPE_16}, BT_UUID_GATT_CCC_VAL};
 
 // As Espruino, to be quick to find for a while after advertising starts (at boot, on a disconnect
-// and when enabled again, e.g., after night mode)
+// and when enabled again, e.g., after standby mode)
 constexpr auto kFastAdvertisingIntervalMs = 375;
 constexpr auto kFastAdvertisingTime = 30s;
 // Then slower, since each advertising event wakes the CPU about 10 times. One of Apple's

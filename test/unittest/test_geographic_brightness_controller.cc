@@ -339,7 +339,7 @@ TEST_CASE_FIXTURE(PooledFixture, "only auto brightness is updated when the clock
 
     WHEN("time passes without a clock change")
     {
-        // E.g., in night mode
+        // E.g., in standby mode
         AdvanceTimeAndRunLoop(1h);
 
         THEN("the brightness isn't updated")
