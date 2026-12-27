@@ -1,29 +1,27 @@
 include(../cmake/generate_application_state.cmake)
 
-# The common parameters, a base for the application's state. See generate_application_state()
-declare_application_state(libmaelir_application_state
-    FILES
-        parameters_common.yml
-        application_state_common.yml
+# The types used in the states, e.g., GpsData
+add_library(application_state_types INTERFACE)
+
+target_include_directories(application_state_types
+INTERFACE
+    include
 )
 
-target_link_libraries(libmaelir_application_state
+target_link_libraries(application_state_types
 INTERFACE
     libmaelir_interface
 )
 
-target_include_directories(libmaelir_application_state
-INTERFACE
-    include
-)
+# The base of the application's state. The others are added by linking them from the modules
+# which use them (or from the application), see src/application_state/README.md. The parameters
+# of those not linked are orphans
+declare_application_state(common_application_state LINK application_state_types FILES common.yml)
 
-# Linked by gadget_bridge (and what else uses its parameters), which adds it to the state
-declare_application_state(libmaelir_gadget_bridge_application_state
-    FILES
-        gadget_bridge.yml
-)
-
-target_include_directories(libmaelir_gadget_bridge_application_state
-INTERFACE
-    include
-)
+declare_application_state(battery_application_state LINK application_state_types FILES battery.yml)
+declare_application_state(bluetooth_application_state LINK application_state_types FILES bluetooth.yml)
+declare_application_state(brightness_application_state LINK application_state_types FILES brightness.yml)
+declare_application_state(gadget_bridge_application_state LINK application_state_types FILES gadget_bridge.yml)
+declare_application_state(gps_application_state LINK application_state_types FILES gps.yml)
+declare_application_state(ota_application_state LINK application_state_types FILES ota.yml)
+declare_application_state(wifi_application_state LINK application_state_types FILES wifi.yml)

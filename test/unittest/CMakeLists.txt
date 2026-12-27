@@ -33,7 +33,7 @@ INTERFACE
 if(NOT TARGET generated_application_state)
     generate_application_state(libmaelir_unittest_application_state
         BASE
-            libmaelir_application_state
+            common_application_state
     )
     add_library(generated_application_state ALIAS libmaelir_unittest_application_state)
 endif()
@@ -98,12 +98,15 @@ add_executable(unittest_libmaelir
 target_link_libraries(unittest_libmaelir
     application_state
     base_thread
+    # Also used directly by the tests, e.g., AS::battery for GadgetBridge
+    battery_application_state
     ble_connection
     clock_handler
     cohen_sutherland
     doctest::doctest
     gadget_bridge
     geographic_brightness_controller
+    gps_application_state
     hourly_histogram
     hourly_histogram_threads
     job_pool_thread
@@ -124,6 +127,7 @@ target_link_libraries(unittest_libmaelir
     track_file
     trompeloeil::trompeloeil
     unittest_messages
+    wifi_application_state
 )
 add_test(NAME unittest_libmaelir COMMAND unittest_libmaelir)
 

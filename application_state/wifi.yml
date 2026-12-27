@@ -1,0 +1,12 @@
+parameters:
+  wifi:
+    enabled:
+      type: bool
+
+    connected:
+      type: bool
+
+application_state:
+  wifi:
+    enabled: true
+    connected: false

@@ -1,5 +1,4 @@
-# The state used by GadgetBridge. Applications using it add libmaelir_gadget_bridge_application_state
-# as a base
+# The state from GadgetBridge, i.e., from the phone
 cpp_includes:
   - "calendar.hh"
   - "turn_symbols.hh"

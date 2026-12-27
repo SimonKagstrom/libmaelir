@@ -1,12 +1,14 @@
 # Application state from YAML files, see src/application_state/README.md
 #
-#   declare_application_state(<library> [BASE <libraries>...] FILES <files>...)
+#   declare_application_state(<library> [BASE <libraries>...] [LINK <libraries>...] FILES <files>...)
 #   generate_application_state(<library> [BASE <libraries>...] [FILES <files>...])
 #   application_state_programs(<generated library> <programs>...)
 #
 # A declared state is an INTERFACE library with YAML files. A generated state has the files of the
 # declared (and generated) states which it, or its programs, link, also indirectly. BASE is the
-# same as linking them.
+# same as linking them. The parameters of the other declared states become orphans.
+#
+# LINK is for the usage requirements of the files' cpp_includes, e.g., their include directories.
 
 # Absolute paths of the files, from the calling directory
 function(_application_state_files OUT_VAR)
@@ -89,17 +91,34 @@ function(_resolve_application_state DEST_LIBRARY)
     endif()
     list(REMOVE_DUPLICATES files)
 
-    set_target_properties(${DEST_LIBRARY} PROPERTIES APPLICATION_STATE_RESOLVED_FILES "${files}")
+    # The parameters of the declared states which aren't linked are still declared (as orphans),
+    # so that code which uses them if present (IsPresent()) builds
+    get_property(declared GLOBAL PROPERTY APPLICATION_STATE_DECLARED)
+    set(declaration_files)
+    foreach(state IN LISTS declared)
+        get_target_property(state_files ${state} APPLICATION_STATE_FILES)
+        list(APPEND declaration_files ${state_files})
+    endforeach()
+    if(files)
+        list(REMOVE_ITEM declaration_files ${files})
+    endif()
+    list(REMOVE_DUPLICATES declaration_files)
+
+    set_target_properties(${DEST_LIBRARY} PROPERTIES
+        APPLICATION_STATE_RESOLVED_FILES "${files}"
+        APPLICATION_STATE_DECLARATION_FILES "${declaration_files}"
+    )
 
     # The generated header includes their cpp_includes, so everyone using the state needs their
     # include directories etc, as for a base
-    set(states)
+    set(states ${declared})
     foreach(target IN LISTS visited)
         get_target_property(state_files ${target} APPLICATION_STATE_FILES)
         if(state_files AND NOT target STREQUAL DEST_LIBRARY)
             list(APPEND states ${target})
         endif()
     endforeach()
+    list(REMOVE_DUPLICATES states)
     if(states)
         target_link_libraries(${DEST_LIBRARY} PUBLIC ${states})
     endif()
@@ -107,7 +126,7 @@ endfunction()
 
 # An application state which is only used as a base, or linked, i.e., without generated code
 function(declare_application_state DEST_LIBRARY)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "BASE;FILES")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "BASE;FILES;LINK")
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${DEST_LIBRARY}: Unknown arguments ${ARG_UNPARSED_ARGUMENTS}")
     endif()
@@ -115,8 +134,9 @@ function(declare_application_state DEST_LIBRARY)
 
     add_library(${DEST_LIBRARY} INTERFACE)
     set_target_properties(${DEST_LIBRARY} PROPERTIES APPLICATION_STATE_FILES "${files}")
-    if(ARG_BASE)
-        target_link_libraries(${DEST_LIBRARY} INTERFACE ${ARG_BASE})
+    set_property(GLOBAL APPEND PROPERTY APPLICATION_STATE_DECLARED ${DEST_LIBRARY})
+    if(ARG_BASE OR ARG_LINK)
+        target_link_libraries(${DEST_LIBRARY} INTERFACE ${ARG_BASE} ${ARG_LINK})
     endif()
 endfunction()
 
@@ -144,14 +164,17 @@ function(generate_application_state DEST_LIBRARY)
     set(out_hh ${OUTPUT_DIRECTORY}/generated_application_state.hh)
     # From _resolve_application_state(), at generate time
     set(files "$<TARGET_PROPERTY:${DEST_LIBRARY},APPLICATION_STATE_RESOLVED_FILES>")
+    set(declaration_files "$<TARGET_PROPERTY:${DEST_LIBRARY},APPLICATION_STATE_DECLARATION_FILES>")
 
     message(STATUS "Generating application state ${DEST_LIBRARY}")
     add_custom_command(
         OUTPUT ${out_cc} ${out_hh}
-        COMMAND python3 ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/generate_application_state.py ${OUTPUT_DIRECTORY} ${files}
+        COMMAND python3 ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/generate_application_state.py
+            ${OUTPUT_DIRECTORY} ${files} --declarations-only ${declaration_files}
         WORKING_DIRECTORY ${CMAKE_CURRENT_FUNCTION_LIST_DIR}
         DEPENDS
           ${files}
+          ${declaration_files}
           ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/templates/generated_application_state.hh.jinja2
           ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/templates/generated_application_state.cc.jinja2
           ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/generate_application_state.py

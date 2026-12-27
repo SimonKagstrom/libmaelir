@@ -48,24 +48,29 @@ GadgetBridgeProtocol::Poll()
     auto battery_changed = false;
 
     co.OnNewValue<AS::bluetooth::connected>([this, &just_connected](auto connected) {
-          if (connected)
-          {
-              just_connected = true;
-          }
-          else
-          {
-              m_navigation.OnDisconnected();
-              m_tracks.OnDisconnected();
-          }
-      })
-        .OnNewValue<AS::battery::soc>([&battery_changed](auto) { battery_changed = true; })
-        .OnNewValue<AS::battery::charging>([&battery_changed](auto) { battery_changed = true; })
-        .OnNewValue<AS::timezone>([this](auto) { m_calendar.OnTimezoneChanged(); });
+        if (connected)
+        {
+            just_connected = true;
+        }
+        else
+        {
+            m_navigation.OnDisconnected();
+            m_tracks.OnDisconnected();
+        }
+    });
+    co.OnNewValue<AS::timezone>([this](auto) { m_calendar.OnTimezoneChanged(); });
 
-    // Once, also when several of them changed in the same pull
-    if ((just_connected || battery_changed) && co.Get<AS::bluetooth::connected>())
+    // The status is the battery, so only with one
+    if constexpr (kHasBattery)
     {
-        m_device.SendStatus(co.Get<AS::battery::soc>(), co.Get<AS::battery::charging>());
+        const auto on_battery = [&battery_changed](auto) { battery_changed = true; };
+        co.OnNewValue<AS::battery::soc>(on_battery).OnNewValue<AS::battery::charging>(on_battery);
+
+        // Once, also when several of them changed in the same pull
+        if ((just_connected || battery_changed) && co.Get<AS::bluetooth::connected>())
+        {
+            m_device.SendStatus(co.Get<AS::battery::soc>(), co.Get<AS::battery::charging>());
+        }
     }
     if (just_connected)
     {

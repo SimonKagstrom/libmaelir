@@ -9,15 +9,27 @@ The state shared between threads, generated from YAML files. The access is in
 An application state can be composed from one or more bases, e.g.,
 
 ```cmake
-declare_application_state(common_state FILES parameters_common.yml)
-generate_application_state(my_state BASE common_state FILES parameters.yml application_state.yml)
+generate_application_state(my_state BASE common_application_state FILES parameters.yml application_state.yml)
 ```
 
 Parts of the state can also come with the modules which use them, by linking:
 
 ```cmake
-target_link_libraries(gadget_bridge PRIVATE libmaelir_gadget_bridge_application_state)
+target_link_libraries(gadget_bridge PRIVATE bluetooth_application_state gadget_bridge_application_state)
 ```
+
+libmaelir has these, in [application_state/](../../application_state):
+
+| State | Parameters |
+|-------|------------|
+| `common_application_state` | `software_version`, `demo_mode`, `standby_mode`, `clock`, `uptime`, `timezone` |
+| `battery_application_state` | `battery::*` |
+| `bluetooth_application_state` | `bluetooth::*` |
+| `brightness_application_state` | `configuration::brightness_mode` |
+| `gadget_bridge_application_state` | `navigation::*`, `call_ongoing`, `weather`, `calendar` |
+| `gps_application_state` | `gps::*`, `position` |
+| `ota_application_state` | `ota::*` |
+| `wifi_application_state` | `wifi::*` |
 
 For this, the program(s) using the state must be registered:
 
@@ -31,9 +43,13 @@ linking them, and the own files of the generated state come last. A parameter mu
 in one file only, but a later default value overrides an earlier one, e.g., to set
 project-specific defaults.
 
-Relative paths are from the calling directory. The bases, and the states found by linking, are
-linked to the generated state, so their usage requirements (include directories etc) come along.
-They can be defined before or after, since their files are only looked up at the end.
+The parameters of the other declared states are still declared, as [orphans](#orphans), so that
+code using them if present builds. They can then also be persistent (e.g., via their group),
+but aren't stored.
+
+Relative paths are from the calling directory. All declared states are linked to the generated
+state, so their usage requirements (include directories etc) come along. They can be defined
+before or after, since their files are only looked up at the end.
 
 ## Groups
 
@@ -95,7 +111,8 @@ together.
 ## Orphans
 
 A parameter without a default value (in `application_state`) is an orphan: it's declared, but not
-in the state. Code which uses a parameter if the application has it is guarded with `IsPresent()`:
+in the state. E.g., the parameters of a state which the application doesn't link. Code which uses
+a parameter if the application has it is guarded with `IsPresent()`:
 
 ```cpp
 if constexpr (AS::gps::utc::IsPresent())

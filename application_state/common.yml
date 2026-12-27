@@ -1,0 +1,37 @@
+# The parameters every application has. The base of the application's state
+cpp_includes:
+  - "time.hh"
+
+parameters:
+  demo_mode:
+    type: bool
+
+  # Nothing is shown, so periodic work can stop. E.g., the clock doesn't tick, and is updated
+  # when standby mode is left
+  standby_mode:
+    type: bool
+
+  # Of the application, which sets it at startup (e.g., from git_version_header()). Empty if unknown
+  software_version:
+    type: std::string
+
+  # Seconds since the epoch. Updated once a minute, and when a time is received
+  clock:
+    type: uint32_t
+
+  # Since the boot. Updated once a minute, but not in standby mode. Doesn't wrap like the time
+  # stamp
+  uptime:
+    type: seconds
+
+  # Timezone offset from UTC in minutes
+  timezone:
+    type: int16_t
+
+application_state:
+  demo_mode: false
+  standby_mode: false
+  software_version: ""
+  clock: 0
+  uptime: 0s
+  timezone: 0

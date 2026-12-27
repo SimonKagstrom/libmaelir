@@ -1,0 +1,14 @@
+parameters:
+  ota:
+    # Set to start the update
+    active:
+      type: bool
+
+    # Of the update in progress, in percent (0..100)
+    progress:
+      type: uint8_t
+
+application_state:
+  ota:
+    active: false
+    progress: 0

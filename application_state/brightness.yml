@@ -1,0 +1,13 @@
+cpp_includes:
+  - "brightness_mode.hh"
+
+parameters:
+  # Settings. The application can add its own to the group
+  configuration:
+    # The display brightness, see GeographicBrightnessController
+    brightness_mode:
+      type: enum BrightnessMode
+
+application_state:
+  configuration:
+    brightness_mode: BrightnessMode::kAuto

@@ -12,4 +12,7 @@ target_link_libraries(geographic_brightness_controller
 PUBLIC
     application_state
     job_pool_thread
+PRIVATE
+    brightness_application_state
+    gps_application_state
 )

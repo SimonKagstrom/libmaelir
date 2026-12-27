@@ -12,4 +12,6 @@ PUBLIC
     application_state
     job_pool_thread
     libmaelir_interface
+PRIVATE
+    bluetooth_application_state
 )

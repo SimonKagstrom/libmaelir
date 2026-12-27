@@ -1,0 +1,12 @@
+parameters:
+  bluetooth:
+    enabled:
+      type: bool
+
+    connected:
+      type: bool
+
+application_state:
+  bluetooth:
+    enabled: true
+    connected: false

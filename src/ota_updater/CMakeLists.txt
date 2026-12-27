@@ -11,4 +11,6 @@ target_link_libraries(ota_updater
 PUBLIC
     application_state
     job_pool_thread
+PRIVATE
+    ota_application_state
 )

@@ -69,7 +69,7 @@ using parameters = parameter_list<
 
 // The parameters which are stored in the NVM, e.g., by their kNameHash
 using persistent_parameters = parameter_list<
-    {%- for parameter in parameters if parameter.persistent %}
+    {%- for parameter in parameters if parameter.persistent and not parameter.is_orphan %}
     struct {{ parameter.name }}{{ ',' if not loop.last else '' }}
     {%- endfor %}
 >;

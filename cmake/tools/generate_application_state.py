@@ -166,6 +166,8 @@ class Parameter:
         # As a C++ identifier
         self.id = name.replace("::", "__")
         self.is_orphan = False
+        # From a state which isn't in this application, i.e., normally an orphan
+        self.declaration_only = False
         self.type = type
         self.return_type = ""
         self.is_atomic = type in type_size_mapping.keys()
@@ -236,7 +238,8 @@ def check_persistent(parameters):
         # Structs and optionals must be trivially copyable, which INvm checks
         if not (param.is_atomic or param.type == "std::string" or param.return_type):
             fail(f"{param.name} is persistent, but {param.type} can't be stored")
-        if param.is_orphan:
+        # Not stored if it's from a state which isn't in the application
+        if param.is_orphan and not param.declaration_only:
             fail(f"{param.name} is persistent, but not in the application state")
         if param.name_hash in keys:
             fail(f"{param.name} and {keys[param.name_hash]} have the same name hash")
@@ -345,7 +348,8 @@ def generate_output(
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(
-            "Usage: generate_application_state.py <output_directory> <input_yaml> [input_yaml ...]"
+            "Usage: generate_application_state.py <output_directory> <input_yaml> [input_yaml ...] "
+            "[--declarations-only <input_yaml> ...]"
         )
         sys.exit(1)
 
@@ -353,8 +357,20 @@ if __name__ == "__main__":
         os.path.dirname(os.path.abspath(__file__)), "..", "templates"
     )
     output_directory = sys.argv[1]
+    args = sys.argv[2:]
+    # Of the states which aren't in the application, i.e., only their parameters (as orphans)
+    declaration_files = []
+    if "--declarations-only" in args:
+        split = args.index("--declarations-only")
+        declaration_files = args[split + 1 :]
+        args = args[:split]
+
     # Each file once, e.g., if several states have the same base
-    input_files = list(dict.fromkeys(os.path.realpath(f) for f in sys.argv[2:]))
+    input_files = {}
+    for f in args:
+        input_files.setdefault(os.path.realpath(f), False)
+    for f in declaration_files:
+        input_files.setdefault(os.path.realpath(f), True)
 
     os.makedirs(output_directory, exist_ok=True)
 
@@ -366,7 +382,7 @@ if __name__ == "__main__":
     cpp_includes = []
     application_state_raw = []
 
-    for input_file in input_files:
+    for input_file, declaration_only in input_files.items():
         with open(input_file, "r") as f:
             data = yaml.safe_load(f)
 
@@ -388,12 +404,13 @@ if __name__ == "__main__":
                 parameters[name] = Parameter(
                     name, param["type"], param.get("persistent"), param.get("in_place")
                 )
+                parameters[name].declaration_only = declaration_only
 
         if "cpp_includes" in data:
             for include in data["cpp_includes"]:
                 cpp_includes.append(include)
 
-        if "application_state" in data:
+        if "application_state" in data and not declaration_only:
             if not isinstance(data["application_state"], dict):
                 print(
                     f"Invalid application_state setup in {input_file}: expected mapping"

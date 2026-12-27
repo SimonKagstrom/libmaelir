@@ -30,6 +30,7 @@ PUBLIC
     post_office
     track_file
 PRIVATE
-    # Its parameters, added to the application's state
-    libmaelir_gadget_bridge_application_state
+    # Its parameters, added to the application's state. AS::battery is used if present
+    bluetooth_application_state
+    gadget_bridge_application_state
 )

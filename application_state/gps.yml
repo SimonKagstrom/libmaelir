@@ -1,0 +1,25 @@
+cpp_includes:
+  - "gps_data.hh"
+
+parameters:
+  gps:
+    # Requested on, i.e., the receiver should be powered and searching
+    enabled:
+      type: bool
+
+    status:
+      type: enum GpsStatus
+
+    # From the last GPS fix, in seconds since the epoch, or 0 if there hasn't been one
+    utc:
+      type: uint32_t
+
+  position:
+    type: struct GpsData
+
+application_state:
+  gps:
+    enabled: false
+    status: GpsStatus::kSilent
+    utc: 0
+  position: {}

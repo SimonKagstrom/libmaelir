@@ -21,6 +21,8 @@
 /**
  * The Gadgetbridge (Bangle.js) protocol: parses lines from the phone and routes them, the
  * state changes and the messages to the parts handling them.
+ *
+ * AS::battery is optional, i.e., without it the battery status isn't sent.
  */
 class GadgetBridgeProtocol
 {
@@ -40,6 +42,9 @@ public:
     void Poll();
 
 private:
+    static constexpr auto kHasBattery =
+        AS::battery::soc::IsPresent() && AS::battery::charging::IsPresent();
+
     PostOffice<MSG::AllMessages>& m_post_office;
 
     ListenerCookie m_state_listener;

@@ -14,7 +14,7 @@
  * The time comes from AS::gps::utc and the network time messages. While there is a fix, the
  * clock follows AS::gps::utc (updated every second), and the network time only sets the
  * timezone. Without a fix, or a GPS time, the network time is used, and the clock ticks on its
- * own.
+ * own. AS::gps is optional, i.e., without it only the network time is used.
  *
  * In AS::demo_mode, the minute ticks don't update AS::clock, which is then set by the demo.
  *
@@ -30,12 +30,17 @@ public:
     ClockHandler(ApplicationState& state, PostOffice<MSG::AllMessages>& post_office);
 
 private:
+    static constexpr auto kHasGps = AS::gps::status::IsPresent() && AS::gps::utc::IsPresent();
+
     void OnStartup() final;
     std::optional<milliseconds> OnActivation() final;
 
     void StartTimerTick();
 
     void SetTime(uint32_t utc);
+
+    // A fix with a time, which the clock then follows
+    bool HasGpsTime() const;
 
     milliseconds TimeToNextMinute() const;
 

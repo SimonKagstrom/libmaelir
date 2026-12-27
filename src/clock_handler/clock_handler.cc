@@ -26,33 +26,47 @@ ClockHandler::OnActivation()
             m_state.Set<AS::timezone>(*time->timezone_minutes);
         }
 
-        if (m_state.Get<AS::gps::status>() != GpsStatus::kPositionValid ||
-            m_state.Get<AS::gps::utc>() == 0)
+        if (!HasGpsTime())
         {
             SetTime(time->utc);
             StartTimerTick();
         }
     });
 
-    // Only changes, i.e., not a value from a fix which has since been lost
-    m_state_cache.Pull()
-        .OnNewValue<AS::gps::utc>([this](auto gps_utc) {
+    auto& co = m_state_cache.Pull();
+    if constexpr (kHasGps)
+    {
+        // Only changes, i.e., not a value from a fix which has since been lost
+        co.OnNewValue<AS::gps::utc>([this](auto gps_utc) {
             SetTime(gps_utc);
             StartTimerTick();
-        })
-        .OnNewValue<AS::standby_mode>([this](auto standby_mode) {
-            if (standby_mode)
-            {
-                m_tick_timer = nullptr;
-            }
-            else
-            {
-                Tick();
-                StartTimerTick();
-            }
         });
+    }
+    co.OnNewValue<AS::standby_mode>([this](auto standby_mode) {
+        if (standby_mode)
+        {
+            m_tick_timer = nullptr;
+        }
+        else
+        {
+            Tick();
+            StartTimerTick();
+        }
+    });
 
     return std::nullopt;
+}
+
+bool
+ClockHandler::HasGpsTime() const
+{
+    if constexpr (kHasGps)
+    {
+        return m_state.Get<AS::gps::status>() == GpsStatus::kPositionValid &&
+               m_state.Get<AS::gps::utc>() != 0;
+    }
+
+    return false;
 }
 
 void
