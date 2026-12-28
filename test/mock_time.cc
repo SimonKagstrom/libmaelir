@@ -38,6 +38,12 @@ os::GetTimeStamp()
     return p->Now();
 }
 
+uint32_t
+os::GetTimeStampRaw()
+{
+    return os::GetTimeStamp().count();
+}
+
 void
 os::Sleep(milliseconds delay)
 {
