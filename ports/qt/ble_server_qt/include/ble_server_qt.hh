@@ -59,6 +59,7 @@ private:
     // Called in the GUI thread
     void RequestPermissionAndSetup();
     void SetupPeripheral();
+    bool AddService();
     void ApplyEnabled(bool enabled);
     void StartAdvertising();
     void SendNotification(const QBluetoothUuid& uuid, const QByteArray& data);

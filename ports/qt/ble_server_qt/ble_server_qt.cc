@@ -9,31 +9,20 @@
 #include <QPermissions>
 #endif
 #include <QUuid>
+#include <algorithm>
 
 namespace
 {
 
-// hal::Uuid128 is little-endian (as in NimBLE)
+// hal::Uuid128 is little-endian (as in NimBLE), regardless of the host, while RFC 4122 is
+// big-endian. QUuid::fromBytes can do this, but needs Qt 6.6
 QBluetoothUuid
 ToQtUuid(hal::Uuid128Span uuid)
 {
-    const uint8_t* d = reinterpret_cast<const uint8_t*>(uuid.data());
-    if constexpr (QSysInfo::ByteOrder == QSysInfo::LittleEndian)
-    {
-        uint32_t l = (d[3] << 24) | (d[2] << 16) | (d[1] << 8) | d[0];
-        uint16_t w1 = (d[5] << 8) | d[4];
-        uint16_t w2 = (d[7] << 8) | d[6];
-        return QBluetoothUuid(
-            QUuid(l, w1, w2, d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15]));
-    }
-    else
-    {
-        uint32_t l = (d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3];
-        uint16_t w1 = (d[4] << 8) | d[5];
-        uint16_t w2 = (d[6] << 8) | d[7];
-        return QBluetoothUuid(
-            QUuid(l, w1, w2, d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15]));
-    }
+    QByteArray big_endian(reinterpret_cast<const char*>(uuid.data()), uuid.size());
+    std::ranges::reverse(big_endian);
+
+    return QBluetoothUuid(QUuid::fromRfc4122(big_endian));
 }
 
 } // namespace
@@ -186,36 +175,36 @@ void
 BleServerQt::SetupPeripheral()
 {
     m_controller = QLowEnergyController::createPeripheral(this);
-    m_service = m_controller->addService(m_service_data, this);
-    if (m_service == nullptr)
-    {
-        qWarning("BLE: Failed to add service");
-        return;
-    }
 
-    connect(m_service,
-            &QLowEnergyService::characteristicChanged,
+    // The connected signal isn't emitted for peripherals with BlueZ
+    connect(m_controller,
+            &QLowEnergyController::stateChanged,
             this,
-            [this](const QLowEnergyCharacteristic& characteristic, const QByteArray& value) {
-                // Our own notifications also end up here
-                if (characteristic.properties() & QLowEnergyCharacteristic::Notify)
+            [this](QLowEnergyController::ControllerState state) {
+                if (state != QLowEnergyController::ConnectedState)
                 {
                     return;
                 }
-                PushEvent({std::nullopt, characteristic.uuid(), value});
-            });
 
-    connect(m_controller, &QLowEnergyController::connected, this, [this]() {
-        qInfo("BLE: Connected to %s", qPrintable(m_controller->remoteAddress().toString()));
-        if (!m_enabled)
-        {
-            // Connected while advertising was being stopped
-            m_controller->disconnectFromDevice();
-            return;
-        }
-        m_connected = true;
-        PushEvent({true, {}, {}});
-    });
+                qInfo("BLE: Connected");
+                if (!m_enabled)
+                {
+                    // Connected while advertising was being stopped. Queued, since Qt deletes the
+                    // characteristic, which can be the caller here
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this]() {
+                            if (!m_enabled)
+                            {
+                                m_controller->disconnectFromDevice();
+                            }
+                        },
+                        Qt::QueuedConnection);
+                    return;
+                }
+                m_connected = true;
+                PushEvent({true, {}, {}});
+            });
     connect(m_controller, &QLowEnergyController::disconnected, this, [this]() {
         qInfo("BLE: Disconnected");
         if (m_connected)
@@ -241,6 +230,41 @@ BleServerQt::SetupPeripheral()
     {
         StartAdvertising();
     }
+}
+
+bool
+BleServerQt::AddService()
+{
+    // Invalidated by Qt on disconnection (with BlueZ), and must then be added again
+    if (m_service != nullptr && m_service->state() != QLowEnergyService::InvalidService)
+    {
+        return true;
+    }
+
+    if (m_service != nullptr)
+    {
+        m_service->deleteLater();
+    }
+    m_service = m_controller->addService(m_service_data, this);
+    if (m_service == nullptr)
+    {
+        qWarning("BLE: Failed to add service");
+        return false;
+    }
+
+    connect(m_service,
+            &QLowEnergyService::characteristicChanged,
+            this,
+            [this](const QLowEnergyCharacteristic& characteristic, const QByteArray& value) {
+                // Our own notifications also end up here
+                if (characteristic.properties() & QLowEnergyCharacteristic::Notify)
+                {
+                    return;
+                }
+                PushEvent({std::nullopt, characteristic.uuid(), value});
+            });
+
+    return true;
 }
 
 void
@@ -288,6 +312,11 @@ BleServerQt::ApplyEnabled(bool enabled)
 void
 BleServerQt::StartAdvertising()
 {
+    if (!AddService())
+    {
+        return;
+    }
+
     // A 128-bit UUID and the name don't both fit in the advertising data. Gadgetbridge
     // identifies the device by name, so that's the important part.
     QLowEnergyAdvertisingData advertising;
