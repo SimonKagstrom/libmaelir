@@ -136,7 +136,8 @@ DrawFilledCircle(Canvas canvas, PointType center, uint16_t color)
         }
 
         const auto x0 = std::max(static_cast<int>(center.x) + kSpans[row].first, 0);
-        const auto x1 = std::min(static_cast<int>(center.x) + kSpans[row].second, canvas.width - 1);
+        const auto x1 = std::min(static_cast<int>(center.x) + kSpans[row].second,
+                                 static_cast<int>(canvas.width) - 1);
         if (x0 > x1)
         {
             continue;
