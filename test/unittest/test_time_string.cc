@@ -87,4 +87,25 @@ TEST_CASE("the date handles the extremes")
     CHECK(ClockToIsoDateString(std::numeric_limits<uint32_t>::max(), 18 * 60) == "2106-02-08");
 }
 
+TEST_CASE("the uptime is shown as hours and minutes during the first day")
+{
+    CHECK(SecondsToUptime(0s) == "00:00");
+    CHECK(SecondsToUptime(59s) == "00:00");
+    CHECK(SecondsToUptime(60s) == "00:01");
+    CHECK(SecondsToUptime(59min + 59s) == "00:59");
+    CHECK(SecondsToUptime(1h) == "01:00");
+    CHECK(SecondsToUptime(23h + 59min + 59s) == "23:59");
+}
+
+TEST_CASE("the uptime is shown as days, hours and minutes after the first day")
+{
+    CHECK(SecondsToUptime(24h) == "1 day, 00:00");
+    CHECK(SecondsToUptime(24h + 59s) == "1 day, 00:00");
+    CHECK(SecondsToUptime(24h + 3h + 4min + 5s) == "1 day, 03:04");
+    CHECK(SecondsToUptime(48h - 1s) == "1 day, 23:59");
+    CHECK(SecondsToUptime(48h) == "2 days, 00:00");
+    CHECK(SecondsToUptime(24h * 123 + 12h + 34min) == "123 days, 12:34");
+    CHECK(SecondsToUptime(seconds::max()) == "49710 days, 06:28");
+}
+
 TEST_SUITE_END();

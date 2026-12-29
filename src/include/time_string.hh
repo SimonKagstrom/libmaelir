@@ -30,6 +30,26 @@ SecondsToString(seconds seconds)
     return SecondsToString(seconds.count());
 }
 
+// The uptime, "HH:MM" during the first day, and then "1 day, HH:MM"
+static inline std::string
+SecondsToUptime(seconds uptime)
+{
+    constexpr uint32_t kSecondsPerDay = 24 * 3600;
+
+    const uint32_t days = uptime.count() / kSecondsPerDay;
+    const uint32_t second_of_day = uptime.count() % kSecondsPerDay;
+
+    const auto h_m =
+        fmt::format("{:02}:{:02}", second_of_day / 3600, (second_of_day % 3600) / 60);
+
+    if (days == 0)
+    {
+        return h_m;
+    }
+
+    return fmt::format("{} {}, {}", days, days == 1 ? "day" : "days", h_m);
+}
+
 // The local time ("HH", "MM") from the UTC clock (seconds since the epoch) and the timezone offset
 static inline std::pair<std::string, std::string>
 ClockToHoursMinutesString(uint32_t utc, int16_t timezone_minutes)
