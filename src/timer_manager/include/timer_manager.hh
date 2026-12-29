@@ -4,7 +4,6 @@
 #include "time.hh"
 
 #include <etl/bitset.h>
-#include <etl/vector.h>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -82,21 +81,22 @@ private:
     // Called when a timer handle is released, or a single-shot timer has expired
     void ReleaseEntry(uint8_t index);
 
-    void SortActiveTimers();
+    // The index of the timer with the shortest timeout. At least one must be set in timers
+    uint8_t FirstToExpire(const etl::bitset<kMaxTimers, uint32_t>& timers) const;
     milliseconds ActivatePendingTimers(milliseconds next_wakeup);
     void RemoveDeletedTimers();
 
     // Grows on demand. Free entries are reused lowest index first, so it stays at the maximum
     // number of timers used at the same time
     std::vector<Entry> m_timers;
-    etl::vector<uint8_t, kMaxTimers> m_active_timers;
 
     IEventNotifier& m_notifier;
     milliseconds m_last_expiery;
 
+    // Indices in m_timers. Entries which are neither active nor pending additions are free
+    etl::bitset<kMaxTimers, uint32_t> m_active_timers;
     etl::bitset<kMaxTimers, uint32_t> m_pending_removals;
     etl::bitset<kMaxTimers, uint32_t> m_pending_additions;
-    etl::bitset<kMaxTimers, uint32_t> m_free_timers;
     bool m_in_expire {false};
 };
 

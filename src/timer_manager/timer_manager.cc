@@ -2,6 +2,7 @@
 
 #include "debug_assert.hh"
 
+#include <algorithm>
 #include <cstdio>
 
 using namespace os;
@@ -62,37 +63,45 @@ TimerManager::TimerManager(IEventNotifier& notifier)
     : m_notifier(notifier)
     , m_last_expiery(os::GetTimeStamp())
 {
-    m_free_timers.set();
 }
 
 TimerManager::~TimerManager()
 {
-    debug_assert(m_active_timers.empty() && "TimerManager: timers still active on destruction");
+    debug_assert(m_active_timers.none() && "TimerManager: timers still active on destruction");
 }
 
-void
-TimerManager::SortActiveTimers()
+uint8_t
+TimerManager::FirstToExpire(const etl::bitset<kMaxTimers, uint32_t>& timers) const
 {
-    std::ranges::sort(m_active_timers, [this](auto a, auto b) {
-        const auto& timer_a = m_timers[a];
-        const auto& timer_b = m_timers[b];
+    auto first = timers.find_first(true);
+    debug_assert(first != timers.npos);
 
-        return timer_a.timeout < timer_b.timeout;
-    });
+    for (auto index = timers.find_next(true, first + 1); index != timers.npos;
+         index = timers.find_next(true, index + 1))
+    {
+        if (m_timers[index].timeout < m_timers[first].timeout)
+        {
+            first = index;
+        }
+    }
+
+    return static_cast<uint8_t>(first);
 }
 
 TimerHandle
 TimerManager::StartTimer(milliseconds timeout,
                          std::function<std::optional<milliseconds>()> on_timeout)
 {
-    if (m_free_timers.none())
+    auto used_timers = m_active_timers;
+    used_timers |= m_pending_additions;
+
+    if (used_timers.all())
     {
         printf("TimerManager: Out of timers (max %d), the timer is not started\n", kMaxTimers);
         return nullptr;
     }
 
-    auto index = static_cast<uint8_t>(m_free_timers.find_first(true));
-    m_free_timers[index] = false;
+    auto index = static_cast<uint8_t>(used_timers.find_first(false));
 
     // The lowest free index is used, so it's at most one past the end
     debug_assert(index <= m_timers.size());
@@ -110,7 +119,7 @@ TimerManager::StartTimer(milliseconds timeout,
     else
     {
         BumpTime();
-        m_active_timers.push_back(index);
+        m_active_timers[index] = true;
     }
 
     auto cookie = new TimerImpl(*this, index);
@@ -135,11 +144,11 @@ TimerManager::ActivatePendingTimers(milliseconds next_wakeup)
     for (auto index = m_pending_additions.find_first(true); index != m_pending_additions.npos;
          index = m_pending_additions.find_next(true, index + 1))
     {
-        m_active_timers.push_back(index);
         const auto& timer = m_timers[index];
 
         next_wakeup = std::min(next_wakeup, timer.timeout);
     }
+    m_active_timers |= m_pending_additions;
     m_pending_additions.reset();
 
     return next_wakeup;
@@ -161,12 +170,8 @@ TimerManager::ReleaseEntry(uint8_t index)
     }
 
     // Outside Expire(), so the entry can be reused directly
-    if (auto it = std::ranges::find(m_active_timers, index); it != m_active_timers.end())
-    {
-        m_active_timers.erase(it);
-    }
     timer.on_timeout = nullptr;
-    m_free_timers[index] = true;
+    m_active_timers[index] = false;
 }
 
 void
@@ -175,14 +180,9 @@ TimerManager::RemoveDeletedTimers()
     for (auto index = m_pending_removals.find_first(true); index != m_pending_removals.npos;
          index = m_pending_removals.find_next(true, index + 1))
     {
-        if (auto it = std::ranges::find(m_active_timers, index); it != m_active_timers.end())
-        {
-            m_active_timers.erase(it);
-        }
-
         // Not running anymore, so release the captures
         m_timers[index].on_timeout = nullptr;
-        m_free_timers[index] = true;
+        m_active_timers[index] = false;
     }
 
     m_pending_removals.reset();
@@ -194,9 +194,10 @@ TimerManager::BumpTime()
     auto now = os::GetTimeStamp();
     auto delta = now - m_last_expiery;
 
-    for (auto timer_index : m_active_timers)
+    for (auto index = m_active_timers.find_first(true); index != m_active_timers.npos;
+         index = m_active_timers.find_next(true, index + 1))
     {
-        auto& timer = m_timers[timer_index];
+        auto& timer = m_timers[index];
 
         timer.timeout -= std::min(delta, timer.timeout);
     }
@@ -214,11 +215,14 @@ TimerManager::Expire()
 
     auto next_wakeup = kForever;
 
-    // Make sure timers are sorted by expiery time
-    SortActiveTimers();
+    // A copy, but timers started or released by the callbacks are pending until after the loop
+    auto remaining_timers = m_active_timers;
 
-    for (auto timer_index : m_active_timers)
+    while (remaining_timers.any())
     {
+        auto timer_index = FirstToExpire(remaining_timers);
+        remaining_timers[timer_index] = false;
+
         if (!m_timers[timer_index].cookie)
         {
             // Deleted or expired timer, ignore until deleted
