@@ -1,14 +1,15 @@
 #include "ota_updater_mcumgr_zephyr.hh"
 
 #include "debug_assert.hh"
-#include "idle_watchdog_zephyr.hh"
 
+#include <bootutil/bootutil_public.h>
 #include <cstdio>
 #include <mutex>
 #include <utility>
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/mgmt/mcumgr/grp/img_mgmt/img_mgmt.h>
 #include <zephyr/mgmt/mcumgr/transport/smp_bt.h>
+#include <zephyr/storage/flash_map.h>
 
 namespace
 {
@@ -38,7 +39,17 @@ OtaUpdaterMcumgrZephyr::OtaUpdaterMcumgrZephyr(BleServerZephyr& ble_server)
 bool
 OtaUpdaterMcumgrZephyr::ApplicationHasBeenUpdated() const
 {
-    return !boot_is_img_confirmed();
+    boot_swap_state state;
+
+    if (boot_read_swap_state_by_id(PARTITION_ID(slot0_partition), &state) != 0)
+    {
+        return false;
+    }
+
+    // Not boot_is_img_confirmed(), which is also false when there's something else at the end of the
+    // slot, e.g., what was there before the application was flashed with a debugger. That isn't
+    // rolled back, and can't be confirmed either
+    return state.magic == BOOT_MAGIC_GOOD && state.image_ok != BOOT_FLAG_SET;
 }
 
 void
@@ -46,13 +57,11 @@ OtaUpdaterMcumgrZephyr::MarkApplicationAsValid()
 {
     if (auto err = boot_write_img_confirmed(); err != 0)
     {
-        // Not petted, so the watchdog resets it, and it's rolled back
         printf("OTA: Confirming the image failed: %d\n", err);
         return;
     }
 
     printf("OTA: The new image is confirmed\n");
-    StartIdleWatchdogPetting();
 }
 
 std::string

@@ -4,10 +4,12 @@
 #include <utility>
 
 OtaUpdater::OtaUpdater(hal::IOtaUpdater& updater,
+                       hal::IWatchdog& watchdog,
                        ApplicationState& application_state,
                        PostOffice<MSG::AllMessages>& post_office,
                        std::optional<milliseconds> timeout)
     : m_updater(updater)
+    , m_watchdog(watchdog)
     , m_application_state(application_state)
     , m_timeout(timeout)
     , m_mailbox(post_office.Subscribe<MSG::application_is_valid>(*this))
@@ -40,6 +42,9 @@ OtaUpdater::OnActivation()
         if (m_has_been_updated && !std::exchange(m_marked_as_valid, true))
         {
             m_updater.MarkApplicationAsValid();
+            // Still set if that failed
+            m_application_state.Set<AS::ota::application_updated>(
+                m_updater.ApplicationHasBeenUpdated());
         }
     });
 
@@ -70,6 +75,12 @@ OtaUpdater::StartUpdate()
     m_application_state.Set<AS::ota::progress>(0);
     // Before the update, which might block
     RestartTimeout();
+    m_watchdog.Pet();
+    m_watchdog_timer = StartTimer(kWatchdogInterval, [this]() {
+        m_watchdog.Pet();
+
+        return kWatchdogInterval;
+    });
 
     m_updater.Update([this](auto progress) {
         m_application_state.Set<AS::ota::progress>(progress);
@@ -83,6 +94,7 @@ void
 OtaUpdater::StopUpdate()
 {
     m_timeout_timer = nullptr;
+    m_watchdog_timer = nullptr;
     m_updater.Stop();
     m_application_state.Set<AS::ota::progress>(0);
 }

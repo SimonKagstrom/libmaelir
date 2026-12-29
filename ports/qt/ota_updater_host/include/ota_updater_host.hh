@@ -18,5 +18,5 @@ private:
 
     std::string GetInstructions() final;
 
-    const bool m_updated;
+    bool m_updated;
 };

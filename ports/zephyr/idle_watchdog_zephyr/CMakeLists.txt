@@ -7,3 +7,11 @@ target_include_directories(idle_watchdog_zephyr
 PUBLIC
     include
 )
+
+target_link_libraries(idle_watchdog_zephyr
+PUBLIC
+    application_state
+    job_pool_thread
+PRIVATE
+    ota_application_state
+)

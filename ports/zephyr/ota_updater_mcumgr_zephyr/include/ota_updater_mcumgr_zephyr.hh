@@ -24,7 +24,6 @@ public:
 
     /// True until the image is confirmed, i.e., it's rolled back at the next reset
     bool ApplicationHasBeenUpdated() const final;
-    /// Also starts petting the watchdog, which otherwise resets a new image which isn't confirmed
     void MarkApplicationAsValid() final;
     std::string GetInstructions() final;
 

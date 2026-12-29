@@ -42,6 +42,7 @@ void
 OtaUpdaterHost::MarkApplicationAsValid()
 {
     printf("OtaUpdater: MarkApplicationAsValid\n");
+    m_updated = false;
 }
 
 std::string

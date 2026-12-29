@@ -5,7 +5,7 @@ parameters:
       type: bool
 
     # This is the first start of a new application, set at startup. Rolled back at the next reset
-    # unless it's marked as valid
+    # unless it's marked as valid, which clears this
     application_updated:
       type: bool
 

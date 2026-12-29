@@ -15,7 +15,6 @@ PUBLIC
     libmaelir_interface
     os
 PRIVATE
-    idle_watchdog_zephyr
     # From Zephyr, for the MCUboot headers
     MCUBOOT_BOOTUTIL
 )

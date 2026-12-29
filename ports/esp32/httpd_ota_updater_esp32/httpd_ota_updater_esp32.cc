@@ -157,7 +157,10 @@ TargetHttpdOtaUpdater::GetUpdateUrl() const
 void
 TargetHttpdOtaUpdater::MarkApplicationAsValid()
 {
-    esp_ota_mark_app_valid_cancel_rollback();
+    if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
+    {
+        m_application_has_been_updated = false;
+    }
 }
 
 

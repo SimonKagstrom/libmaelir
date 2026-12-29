@@ -12,7 +12,7 @@ class IOtaUpdater
 public:
     virtual ~IOtaUpdater() = default;
 
-    /// Return if the current application is newly updated
+    /// Return if the current application is newly updated, and not yet marked as valid
     virtual bool ApplicationHasBeenUpdated() const = 0;
 
     /// Mark the currently running application as valid (disable rollback)

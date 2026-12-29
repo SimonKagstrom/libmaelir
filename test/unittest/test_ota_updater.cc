@@ -1,4 +1,5 @@
 #include "hal/mock/mock_ota_updater.hh"
+#include "hal/mock/mock_watchdog.hh"
 #include "job_pool_thread.hh"
 #include "ota_updater.hh"
 #include "test.hh"
@@ -17,7 +18,7 @@ public:
         ALLOW_CALL(updater, ApplicationHasBeenUpdated()).RETURN(newly_updated);
 
         job_pool.AttachPooledThread(
-            std::make_unique<OtaUpdater>(updater, state, post_office, timeout));
+            std::make_unique<OtaUpdater>(updater, watchdog, state, post_office, timeout));
         SetThread(&job_pool);
 
         job_pool.Start("job_pool");
@@ -50,6 +51,8 @@ public:
 
     // Before the job pool, which owns the OtaUpdater
     MockOtaUpdater updater;
+    MockWatchdog watchdog;
+    std::unique_ptr<trompeloeil::expectation> allow_pet {NAMED_ALLOW_CALL(watchdog, Pet())};
     ApplicationState state;
     PostOffice<MSG::AllMessages> post_office;
     std::function<void(uint8_t)> report_progress;
@@ -81,13 +84,31 @@ TEST_CASE_FIXTURE(Fixture, "a new application is marked as valid when told to")
         {
             {
                 REQUIRE_CALL(updater, MarkApplicationAsValid());
+                REQUIRE_CALL(updater, ApplicationHasBeenUpdated()).RETURN(false);
                 SendIsValid();
+            }
+
+            THEN("it's no longer new")
+            {
+                CHECK_FALSE(state.Get<AS::ota::application_updated>());
             }
 
             THEN("it's marked only once")
             {
                 FORBID_CALL(updater, MarkApplicationAsValid());
                 SendIsValid();
+            }
+        }
+
+        WHEN("marking it as valid fails")
+        {
+            REQUIRE_CALL(updater, MarkApplicationAsValid());
+            REQUIRE_CALL(updater, ApplicationHasBeenUpdated()).RETURN(true);
+            SendIsValid();
+
+            THEN("it's still new, i.e., will be rolled back")
+            {
+                CHECK(state.Get<AS::ota::application_updated>());
             }
         }
     }
@@ -156,6 +177,53 @@ TEST_CASE_FIXTURE(Fixture, "updates are accepted while active")
                 ExpectStartUpdate();
                 ReportProgress(1);
                 CHECK(state.Get<AS::ota::progress>() == 1);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "the watchdog is petted during updates")
+{
+    Start(false);
+
+    WHEN("there's no update")
+    {
+        THEN("it's not petted")
+        {
+            FORBID_CALL(watchdog, Pet());
+            AdvanceTimeAndRunLoop(1h);
+        }
+    }
+
+    WHEN("an update is started")
+    {
+        {
+            REQUIRE_CALL(watchdog, Pet());
+            ExpectStartUpdate();
+        }
+
+        THEN("it's petted regularly, also without progress")
+        {
+            for (auto i = 0; i < 3; i++)
+            {
+                {
+                    FORBID_CALL(watchdog, Pet());
+                    AdvanceTimeAndRunLoop(OtaUpdater::kWatchdogInterval - 1ms);
+                }
+                REQUIRE_CALL(watchdog, Pet());
+                AdvanceTimeAndRunLoop(1ms);
+            }
+        }
+
+        AND_WHEN("it's stopped")
+        {
+            REQUIRE_CALL(updater, Stop());
+            SetActive(false);
+
+            THEN("it's no longer petted")
+            {
+                FORBID_CALL(watchdog, Pet());
+                AdvanceTimeAndRunLoop(1h);
             }
         }
     }
