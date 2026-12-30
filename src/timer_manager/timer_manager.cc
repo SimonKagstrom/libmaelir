@@ -8,55 +8,66 @@
 using namespace os;
 
 constexpr auto kForever = milliseconds::max();
-constexpr uint8_t kDetachedTimer = 0xff;
 
-class TimerManager::TimerImpl final : public ITimer
+TimerHandle::TimerHandle(TimerManager& manager, uint8_t entry_index)
+    : m_manager(&manager)
+    , m_entry_index(entry_index)
 {
-public:
-    TimerImpl(TimerManager& manager, uint8_t entry_index)
-        : m_manager(manager)
-        , m_entry_index(entry_index)
+    m_manager->EntryAt(m_entry_index).handle = this;
+}
+
+TimerHandle::TimerHandle(TimerHandle&& other) noexcept
+{
+    TakeFrom(other);
+}
+
+TimerHandle&
+TimerHandle::operator=(TimerHandle&& other) noexcept
+{
+    if (this != &other)
     {
+        Release();
+        TakeFrom(other);
     }
 
-    TimerImpl(const TimerImpl&) = delete;
-    TimerImpl& operator=(const TimerImpl&) = delete;
+    return *this;
+}
 
-    ~TimerImpl() final
+milliseconds
+TimerHandle::TimeLeft() const
+{
+    if (IsExpired())
     {
-        if (!IsExpired())
-        {
-            Detach();
-        }
+        return 0ms;
     }
 
-    // Detach an expired timer (allow reusing it's index)
-    void Detach()
+    return m_manager->EntryAt(m_entry_index).timeout;
+}
+
+void
+TimerHandle::TakeFrom(TimerHandle& other)
+{
+    m_manager = std::exchange(other.m_manager, nullptr);
+    m_entry_index = std::exchange(other.m_entry_index, kNoEntry);
+
+    if (!IsExpired())
     {
-        m_manager.ReleaseEntry(m_entry_index);
-
-        m_entry_index = kDetachedTimer;
+        m_manager->EntryAt(m_entry_index).handle = this;
     }
+}
 
-private:
-    bool IsExpired() const final
+void
+TimerHandle::Release()
+{
+    auto manager = std::exchange(m_manager, nullptr);
+    auto entry_index = std::exchange(m_entry_index, kNoEntry);
+
+    // The timer manager might be gone if the timer has expired
+    if (entry_index != kNoEntry)
     {
-        return m_entry_index == kDetachedTimer;
+        manager->ReleaseEntry(entry_index);
     }
-
-    milliseconds TimeLeft() const final
-    {
-        if (IsExpired())
-        {
-            return 0ms;
-        }
-
-        return m_manager.EntryAt(m_entry_index).timeout;
-    }
-
-    TimerManager& m_manager;
-    uint8_t m_entry_index;
-};
+}
 
 
 TimerManager::TimerManager(IEventNotifier& notifier)
@@ -122,15 +133,13 @@ TimerManager::StartTimer(milliseconds timeout,
         m_active_timers[index] = true;
     }
 
-    auto cookie = new TimerImpl(*this, index);
-
     auto& timer = m_timers[index];
 
     timer.timeout = timeout;
     timer.on_timeout = std::move(on_timeout);
-    timer.cookie = cookie;
 
-    return TimerHandle(cookie);
+    // Sets the handle of the entry
+    return TimerHandle(*this, index);
 }
 
 milliseconds
@@ -159,7 +168,7 @@ TimerManager::ReleaseEntry(uint8_t index)
 {
     auto& timer = m_timers[index];
 
-    timer.cookie = nullptr;
+    timer.handle = nullptr;
 
     if (m_in_expire)
     {
@@ -223,7 +232,7 @@ TimerManager::Expire()
         auto timer_index = FirstToExpire(remaining_timers);
         remaining_timers[timer_index] = false;
 
-        if (!m_timers[timer_index].cookie)
+        if (!m_timers[timer_index].handle)
         {
             // Deleted or expired timer, ignore until deleted
             continue;
@@ -252,16 +261,17 @@ TimerManager::Expire()
                 // Periodic timer: Set the next timeout
                 timer.timeout = *next;
             }
-            else if (timer.cookie)
+            else if (timer.handle)
             {
-                // Expired, so detach unless it was released by the callback
-                timer.cookie->Detach();
+                // Expired, so detach the handle unless it was released by the callback
+                timer.handle->m_entry_index = TimerHandle::kNoEntry;
+                ReleaseEntry(timer_index);
             }
         }
 
         // Update the wakeup time if this is a valid (non-expired, non-deleted) timer
         const auto& timer = m_timers[timer_index];
-        if (timer.cookie && timer.timeout < next_wakeup)
+        if (timer.handle && timer.timeout < next_wakeup)
         {
             next_wakeup = timer.timeout;
         }

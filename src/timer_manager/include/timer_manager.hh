@@ -3,6 +3,8 @@
 #include "event_notifier.hh"
 #include "time.hh"
 
+#include <cstddef>
+#include <cstdint>
 #include <etl/bitset.h>
 #include <functional>
 #include <optional>
@@ -14,21 +16,83 @@ namespace os
 
 constexpr auto kMaxTimers = 32;
 
-class ITimer
+class TimerManager;
+
+/**
+ * @brief A handle to a started timer, which is cancelled when the handle is released
+ *
+ * Used as a (unique) pointer, i.e., released by assigning nullptr, and tested with if (handle).
+ * Empty when default-constructed, moved-from or released, but not when the timer has expired.
+ *
+ * Only for the thread which owns the timer manager. The timer manager must outlive active timers.
+ */
+class TimerHandle
 {
 public:
-    virtual ~ITimer() = default;
+    friend class TimerManager;
 
-    virtual bool IsExpired() const = 0;
+    TimerHandle() = default;
 
-    virtual milliseconds TimeLeft() const = 0;
+    // Implicit, to allow handle = nullptr
+    TimerHandle(std::nullptr_t)
+    {
+    }
+
+    TimerHandle(TimerHandle&& other) noexcept;
+    TimerHandle& operator=(TimerHandle&& other) noexcept;
+
+    TimerHandle(const TimerHandle&) = delete;
+    TimerHandle& operator=(const TimerHandle&) = delete;
+
+    ~TimerHandle()
+    {
+        Release();
+    }
+
+    /// True if a single-shot timer has run, or if the handle is empty
+    bool IsExpired() const
+    {
+        return m_entry_index == kNoEntry;
+    }
+
+    milliseconds TimeLeft() const;
+
+    explicit operator bool() const
+    {
+        return m_manager != nullptr;
+    }
+
+    bool operator==(std::nullptr_t) const
+    {
+        return m_manager == nullptr;
+    }
+
+    const TimerHandle* operator->() const
+    {
+        return this;
+    }
+
+private:
+    static constexpr uint8_t kNoEntry = 0xff;
+
+    // Only returned directly (without a move), since the timer manager refers to the handle
+    TimerHandle(TimerManager& manager, uint8_t entry_index);
+
+    // Take over the timer from the other handle. This must be empty
+    void TakeFrom(TimerHandle& other);
+
+    void Release();
+
+    // Null if empty
+    TimerManager* m_manager {nullptr};
+    uint8_t m_entry_index {kNoEntry};
 };
-
-using TimerHandle = std::unique_ptr<ITimer>;
 
 class TimerManager
 {
 public:
+    friend class TimerHandle;
+
     explicit TimerManager(IEventNotifier& notifier);
 
     ~TimerManager();
@@ -62,13 +126,12 @@ public:
     std::optional<milliseconds> Expire();
 
 private:
-    class TimerImpl;
-
     struct Entry
     {
         std::function<std::optional<milliseconds>()> on_timeout;
         milliseconds timeout;
-        TimerImpl* cookie;
+        // Updated by the handle when it's moved. Null when released or expired
+        TimerHandle* handle;
     };
 
     Entry& EntryAt(uint8_t index)

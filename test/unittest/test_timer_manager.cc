@@ -235,7 +235,8 @@ TEST_CASE_FIXTURE(Fixture, "a released timer can be reused without an expiry in 
 TEST_CASE_FIXTURE(Fixture, "destroying the timer manager with active timers asserts")
 {
     auto manager = std::make_unique<TimerManager>(m_sem);
-    auto timer = manager->StartTimer(10ms, []() { return std::nullopt; });
+    auto timer =
+        std::make_unique<TimerHandle>(manager->StartTimer(10ms, []() { return std::nullopt; }));
 
     MockAssertHandler asserts;
     REQUIRE_CALL(asserts, OnAssert(_, _, _));
@@ -257,6 +258,213 @@ TEST_CASE_FIXTURE(Fixture, "destroying the timer manager with only expired timer
 
     // Without a MockAssertHandler, a failed debug_assert fails the test
     manager = nullptr;
+}
+
+TEST_CASE_FIXTURE(Fixture, "an empty timer handle is seen as expired")
+{
+    TimerHandle timer;
+
+    CHECK_FALSE(timer);
+    CHECK(timer == nullptr);
+    CHECK(timer->IsExpired());
+    CHECK(timer->TimeLeft() == 0ms);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a timer handle can be released twice")
+{
+    TimerManager manager(m_sem);
+    MockCallback cb;
+
+    auto timer = manager.StartTimer(10ms, []() { return std::nullopt; });
+
+    WHEN("an active timer is released twice")
+    {
+        timer = nullptr;
+        timer = nullptr;
+
+        THEN("it's cancelled")
+        {
+            CHECK(timer == nullptr);
+            CHECK(manager.Expire() == std::nullopt);
+        }
+    }
+
+    WHEN("another timer is started between the releases")
+    {
+        timer = nullptr;
+        // Reuses the entry of the released timer
+        auto other = manager.StartTimer(20ms, [&cb]() {
+            cb.OnTimeout();
+            return std::nullopt;
+        });
+        timer = nullptr;
+
+        THEN("the other timer isn't affected")
+        {
+            CHECK_FALSE(other->IsExpired());
+            CHECK(manager.Expire() == 20ms);
+
+            REQUIRE_CALL(cb, OnTimeout());
+            AdvanceTime(20ms);
+            CHECK(manager.Expire() == std::nullopt);
+            CHECK(other->IsExpired());
+        }
+    }
+
+    WHEN("an expired timer is released twice, with another timer started in between")
+    {
+        AdvanceTime(10ms);
+        manager.Expire();
+        REQUIRE(timer->IsExpired());
+
+        auto other = manager.StartTimer(20ms, []() { return std::nullopt; });
+        timer = nullptr;
+        timer = nullptr;
+
+        THEN("the other timer isn't affected")
+        {
+            CHECK_FALSE(other->IsExpired());
+            CHECK(manager.Expire() == 20ms);
+        }
+    }
+
+    WHEN("a timer is released twice from its own callback")
+    {
+        timer = manager.StartTimer(5ms, [&timer]() {
+            timer = nullptr;
+            timer = nullptr;
+            return 5ms;
+        });
+        AdvanceTime(5ms);
+
+        THEN("it's cancelled")
+        {
+            CHECK(manager.Expire() == std::nullopt);
+            CHECK(timer == nullptr);
+            CHECK(manager.Expire() == std::nullopt);
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a timer handle can be moved")
+{
+    TimerManager manager(m_sem);
+    MockCallback cb;
+
+    auto timer = manager.StartTimer(10ms, [&cb]() {
+        cb.OnTimeout();
+        return std::nullopt;
+    });
+
+    WHEN("the handle of an active timer is moved")
+    {
+        auto moved = std::move(timer);
+
+        THEN("the old handle is empty, and the new one has the timer")
+        {
+            CHECK(timer == nullptr);
+            REQUIRE(moved);
+            CHECK_FALSE(moved->IsExpired());
+            CHECK(moved->TimeLeft() == 10ms);
+        }
+
+        AND_THEN("the new handle sees the expiry")
+        {
+            REQUIRE_CALL(cb, OnTimeout());
+            AdvanceTime(10ms);
+            CHECK(manager.Expire() == std::nullopt);
+
+            CHECK(moved);
+            CHECK(moved->IsExpired());
+        }
+
+        AND_THEN("releasing the new handle cancels the timer")
+        {
+            moved = nullptr;
+            CHECK(manager.Expire() == std::nullopt);
+        }
+    }
+
+    WHEN("the handle is moved to the handle of another active timer")
+    {
+        // Without expectations, so the callback must not be called
+        MockCallback replaced_cb;
+        auto other = manager.StartTimer(5ms, [&replaced_cb]() {
+            replaced_cb.OnTimeout();
+            return std::nullopt;
+        });
+
+        other = std::move(timer);
+
+        THEN("the other timer is cancelled")
+        {
+            CHECK(manager.Expire() == 10ms);
+
+            REQUIRE_CALL(cb, OnTimeout());
+            AdvanceTime(10ms);
+            CHECK(manager.Expire() == std::nullopt);
+            CHECK(other->IsExpired());
+        }
+    }
+
+    WHEN("the handle of an expired timer is moved")
+    {
+        REQUIRE_CALL(cb, OnTimeout());
+        AdvanceTime(10ms);
+        manager.Expire();
+
+        auto moved = std::move(timer);
+
+        THEN("it's still expired, but not empty")
+        {
+            CHECK(timer == nullptr);
+            CHECK(moved);
+            CHECK(moved->IsExpired());
+        }
+    }
+
+    WHEN("handles are moved when a vector grows")
+    {
+        std::vector<TimerHandle> timers;
+
+        timers.push_back(std::move(timer));
+        for (auto i = 0; i < 10; i++)
+        {
+            timers.push_back(manager.StartTimer(20ms));
+        }
+
+        THEN("all see the expiry")
+        {
+            REQUIRE_CALL(cb, OnTimeout());
+            AdvanceTime(20ms);
+            CHECK(manager.Expire() == std::nullopt);
+
+            for (const auto& cur : timers)
+            {
+                CHECK(cur->IsExpired());
+            }
+        }
+    }
+
+    WHEN("the handle is moved by the callback of the timer")
+    {
+        TimerHandle self;
+        TimerHandle target;
+
+        self = manager.StartTimer(5ms, [&self, &target]() {
+            target = std::move(self);
+            return std::nullopt;
+        });
+        AdvanceTime(5ms);
+
+        THEN("the new handle is seen as expired")
+        {
+            CHECK(manager.Expire() == 5ms);
+            CHECK(self == nullptr);
+            CHECK(target);
+            CHECK(target->IsExpired());
+        }
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "a single shot timer is created")
@@ -450,7 +658,6 @@ TEST_CASE_FIXTURE(Fixture, "a periodic timer is created")
         }
     }
 }
-
 
 
 TEST_CASE_FIXTURE(Fixture, "multiple timers are used")
@@ -830,7 +1037,8 @@ TEST_CASE_FIXTURE(Fixture, "starting a timer from a callback fails when all are 
     }
 }
 
-TEST_CASE_FIXTURE(ThreadTimerFixture, "a timer started in OnActivation sets the next wakeup of the thread")
+TEST_CASE_FIXTURE(ThreadTimerFixture,
+                  "a timer started in OnActivation sets the next wakeup of the thread")
 {
     DoRunLoop();
 
