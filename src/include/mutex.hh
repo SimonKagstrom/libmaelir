@@ -1,5 +1,7 @@
 #pragma once
 
+#include "os_implementation.hh"
+
 namespace os
 {
 
@@ -10,22 +12,37 @@ namespace os
  */
 class mutex
 {
-    // Owned by the port. On FreeRTOS, the semaphore handle itself
-    void* m_handle;
+    // Defined by the port, either the kernel object itself or a handle to it
+    detail::NativeMutex m_native;
 
 public:
-    mutex() noexcept;
+    mutex() noexcept
+    {
+        detail::InitMutex(m_native);
+    }
 
-    ~mutex();
+    ~mutex()
+    {
+        detail::DestroyMutex(m_native);
+    }
 
     mutex(const mutex&) = delete;
     mutex& operator=(const mutex&) = delete;
 
-    void lock() noexcept;
+    void lock() noexcept
+    {
+        detail::LockMutex(m_native);
+    }
 
-    bool try_lock() noexcept;
+    bool try_lock() noexcept
+    {
+        return detail::TryLockMutex(m_native);
+    }
 
-    void unlock() noexcept;
+    void unlock() noexcept
+    {
+        detail::UnlockMutex(m_native);
+    }
 };
 
 } // namespace os

@@ -1,11 +1,17 @@
 #pragma once
 
 #include "thread_parameters.hh"
+#include "time.hh"
 
+#include <cstddef>
 #include <cstdlib>
 #include <functional>
 #include <memory>
 #include <new>
+
+// Only declared, to keep the Qt headers (with macros like emit) out of the generic code
+class QMutex;
+class QSemaphore;
 
 namespace os
 {
@@ -19,6 +25,9 @@ using mem_unique_ptr = std::unique_ptr<T, void (*)(T*)>;
 
 namespace detail
 {
+
+using NativeMutex = QMutex*;
+using NativeSemaphore = QSemaphore*;
 
 ThreadHandle GetCurrentThread();
 
@@ -34,6 +43,33 @@ void AwakeThread(ThreadHandle thread);
 void SuspendThread(ThreadHandle thread);
 
 void WaitThreadExit(ThreadHandle thread);
+
+
+void InitMutex(NativeMutex& mutex);
+
+void DestroyMutex(NativeMutex& mutex);
+
+void LockMutex(NativeMutex& mutex);
+
+bool TryLockMutex(NativeMutex& mutex);
+
+void UnlockMutex(NativeMutex& mutex);
+
+
+void InitSemaphore(NativeSemaphore& semaphore, ptrdiff_t desired, ptrdiff_t max);
+
+void DestroySemaphore(NativeSemaphore& semaphore);
+
+void ReleaseSemaphore(NativeSemaphore& semaphore, ptrdiff_t update);
+
+bool ReleaseSemaphoreFromIsr(NativeSemaphore& semaphore, ptrdiff_t update);
+
+void AcquireSemaphore(NativeSemaphore& semaphore);
+
+bool TryAcquireSemaphore(NativeSemaphore& semaphore);
+
+bool TryAcquireSemaphoreFor(NativeSemaphore& semaphore, milliseconds time);
+
 
 template <typename T>
 inline mem_unique_ptr<T>

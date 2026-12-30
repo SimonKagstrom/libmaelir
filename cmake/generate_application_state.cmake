@@ -202,7 +202,7 @@ function(generate_application_state DEST_LIBRARY)
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../application_state/include
     )
     # mutex.hh and shared_ptr.hh
-    target_link_libraries(${DEST_LIBRARY} PUBLIC libmaelir_interface)
+    target_link_libraries(${DEST_LIBRARY} PUBLIC libmaelir_interface os)
     if(ARG_BASE)
         target_link_libraries(${DEST_LIBRARY} PUBLIC ${ARG_BASE})
     endif()

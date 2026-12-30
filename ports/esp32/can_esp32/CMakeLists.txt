@@ -11,4 +11,5 @@ target_link_libraries(can_esp32
 PUBLIC
     idf::esp_driver_twai
     libmaelir_interface
+    os
 )

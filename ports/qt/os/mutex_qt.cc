@@ -1,44 +1,33 @@
-#include "mutex.hh"
+#include "os_implementation.hh"
 
 #include <QMutex>
 
-using namespace os;
-
-namespace
+void
+os::detail::InitMutex(NativeMutex& mutex)
 {
-
-QMutex&
-Mutex(void* handle)
-{
-    return *static_cast<QMutex*>(handle);
-}
-
-} // namespace
-
-mutex::mutex() noexcept
-    : m_handle(new QMutex())
-{
-}
-
-mutex::~mutex()
-{
-    delete &Mutex(m_handle);
+    mutex = new QMutex();
 }
 
 void
-mutex::lock() noexcept
+os::detail::DestroyMutex(NativeMutex& mutex)
 {
-    Mutex(m_handle).lock();
+    delete mutex;
+}
+
+void
+os::detail::LockMutex(NativeMutex& mutex)
+{
+    mutex->lock();
 }
 
 bool
-mutex::try_lock() noexcept
+os::detail::TryLockMutex(NativeMutex& mutex)
 {
-    return Mutex(m_handle).tryLock();
+    return mutex->tryLock();
 }
 
 void
-mutex::unlock() noexcept
+os::detail::UnlockMutex(NativeMutex& mutex)
 {
-    Mutex(m_handle).unlock();
+    mutex->unlock();
 }

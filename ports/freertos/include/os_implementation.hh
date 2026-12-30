@@ -3,7 +3,9 @@
 // The FreeRTOS headers, and the platform parts (task creation, memory), come from the platform
 #include "freertos_port.hh"
 #include "thread_parameters.hh"
+#include "time.hh"
 
+#include <cassert>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -20,6 +22,11 @@ using mem_unique_ptr = std::unique_ptr<T, void (*)(T*)>;
 
 namespace os::detail
 {
+
+// Handles, and not StaticSemaphore_t, since the owner might be in external memory. The semaphores
+// must be in internal memory, to be usable from ISRs when the cache is disabled
+using NativeMutex = SemaphoreHandle_t;
+using NativeSemaphore = SemaphoreHandle_t;
 
 struct ThreadContext
 {
@@ -76,6 +83,81 @@ SuspendThread(ThreadHandle thread)
 }
 
 void WaitThreadExit(ThreadHandle thread);
+
+
+// A FreeRTOS mutex has priority inheritance. Not usable from ISRs
+inline void
+InitMutex(NativeMutex& mutex)
+{
+    mutex = xSemaphoreCreateMutex();
+    assert(mutex);
+}
+
+inline void
+DestroyMutex(NativeMutex& mutex)
+{
+    vSemaphoreDelete(mutex);
+}
+
+inline void
+LockMutex(NativeMutex& mutex)
+{
+    xSemaphoreTake(mutex, portMAX_DELAY);
+}
+
+inline bool
+TryLockMutex(NativeMutex& mutex)
+{
+    return xSemaphoreTake(mutex, 0) == pdTRUE;
+}
+
+inline void
+UnlockMutex(NativeMutex& mutex)
+{
+    xSemaphoreGive(mutex);
+}
+
+
+inline void
+InitSemaphore(NativeSemaphore& semaphore, ptrdiff_t desired, ptrdiff_t max)
+{
+    // From the FreeRTOS heap, i.e., internal memory
+    semaphore = xSemaphoreCreateCounting(max, desired);
+    assert(semaphore);
+}
+
+inline void
+DestroySemaphore(NativeSemaphore& semaphore)
+{
+    vSemaphoreDelete(semaphore);
+}
+
+inline void
+ReleaseSemaphore(NativeSemaphore& semaphore, ptrdiff_t update [[maybe_unused]])
+{
+    xSemaphoreGive(semaphore);
+}
+
+// Not inline, since it must be in internal memory (IRAM)
+bool ReleaseSemaphoreFromIsr(NativeSemaphore& semaphore, ptrdiff_t update);
+
+inline void
+AcquireSemaphore(NativeSemaphore& semaphore)
+{
+    xSemaphoreTake(semaphore, portMAX_DELAY);
+}
+
+inline bool
+TryAcquireSemaphore(NativeSemaphore& semaphore)
+{
+    return xSemaphoreTake(semaphore, 0) == pdTRUE;
+}
+
+inline bool
+TryAcquireSemaphoreFor(NativeSemaphore& semaphore, milliseconds time)
+{
+    return xSemaphoreTake(semaphore, time.count() / portTICK_PERIOD_MS) == pdTRUE;
+}
 
 
 template <typename T>

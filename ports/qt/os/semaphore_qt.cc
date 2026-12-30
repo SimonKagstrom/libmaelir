@@ -1,73 +1,49 @@
-#include "semaphore.hh"
+#include "os_implementation.hh"
 
 #include <QSemaphore>
 
-using namespace os;
-
-namespace
-{
-
-QSemaphore&
-Sem(void* handle)
-{
-    return *static_cast<QSemaphore*>(handle);
-}
-
-} // namespace
-
-
-template <ptrdiff_t least_max_value>
-counting_semaphore<least_max_value>::counting_semaphore(ptrdiff_t desired) noexcept
-    : m_handle(new QSemaphore(desired))
-{
-}
-
-template <ptrdiff_t least_max_value>
-counting_semaphore<least_max_value>::~counting_semaphore()
-{
-    delete &Sem(m_handle);
-}
-
-template <ptrdiff_t least_max_value>
 void
-counting_semaphore<least_max_value>::release(ptrdiff_t update) noexcept
+os::detail::InitSemaphore(NativeSemaphore& semaphore,
+                          ptrdiff_t desired,
+                          ptrdiff_t max [[maybe_unused]])
 {
-    Sem(m_handle).release(update);
+    semaphore = new QSemaphore(desired);
 }
 
-template <ptrdiff_t least_max_value>
-bool
-counting_semaphore<least_max_value>::release_from_isr(ptrdiff_t update) noexcept
+void
+os::detail::DestroySemaphore(NativeSemaphore& semaphore)
 {
-    release(update);
+    delete semaphore;
+}
+
+void
+os::detail::ReleaseSemaphore(NativeSemaphore& semaphore, ptrdiff_t update)
+{
+    semaphore->release(update);
+}
+
+bool
+os::detail::ReleaseSemaphoreFromIsr(NativeSemaphore& semaphore, ptrdiff_t update)
+{
+    ReleaseSemaphore(semaphore, update);
 
     return false;
 }
 
-template <ptrdiff_t least_max_value>
 void
-counting_semaphore<least_max_value>::acquire() noexcept
+os::detail::AcquireSemaphore(NativeSemaphore& semaphore)
 {
-    Sem(m_handle).acquire();
+    semaphore->acquire();
 }
 
-template <ptrdiff_t least_max_value>
 bool
-counting_semaphore<least_max_value>::try_acquire() noexcept
+os::detail::TryAcquireSemaphore(NativeSemaphore& semaphore)
 {
-    return Sem(m_handle).tryAcquire();
+    return semaphore->tryAcquire();
 }
 
-template <ptrdiff_t least_max_value>
 bool
-counting_semaphore<least_max_value>::try_acquire_for_ms(const milliseconds time)
+os::detail::TryAcquireSemaphoreFor(NativeSemaphore& semaphore, milliseconds time)
 {
-    return Sem(m_handle).tryAcquire(1, time.count());
-}
-
-namespace os
-{
-
-template class counting_semaphore<1>;
-
+    return semaphore->tryAcquire(1, time.count());
 }

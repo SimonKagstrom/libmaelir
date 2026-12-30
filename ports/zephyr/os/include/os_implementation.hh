@@ -1,6 +1,7 @@
 #pragma once
 
 #include "thread_parameters.hh"
+#include "time.hh"
 
 #include <cstddef>
 #include <functional>
@@ -19,6 +20,10 @@ using mem_unique_ptr = std::unique_ptr<T, void (*)(T*)>;
 
 namespace os::detail
 {
+
+// Stored directly in os::mutex and os::counting_semaphore
+using NativeMutex = struct k_mutex;
+using NativeSemaphore = struct k_sem;
 
 struct ThreadContext
 {
@@ -67,6 +72,85 @@ SuspendThread(ThreadHandle thread)
 }
 
 void WaitThreadExit(ThreadHandle thread);
+
+
+// k_mutex has priority inheritance. It's recursive, which is fine for a non-recursive API
+inline void
+InitMutex(NativeMutex& mutex)
+{
+    k_mutex_init(&mutex);
+}
+
+inline void
+DestroyMutex(NativeMutex& mutex [[maybe_unused]])
+{
+}
+
+inline void
+LockMutex(NativeMutex& mutex)
+{
+    k_mutex_lock(&mutex, K_FOREVER);
+}
+
+inline bool
+TryLockMutex(NativeMutex& mutex)
+{
+    return k_mutex_lock(&mutex, K_NO_WAIT) == 0;
+}
+
+inline void
+UnlockMutex(NativeMutex& mutex)
+{
+    k_mutex_unlock(&mutex);
+}
+
+
+inline void
+InitSemaphore(NativeSemaphore& semaphore, ptrdiff_t desired, ptrdiff_t max)
+{
+    k_sem_init(&semaphore, desired, max);
+}
+
+inline void
+DestroySemaphore(NativeSemaphore& semaphore [[maybe_unused]])
+{
+}
+
+inline void
+ReleaseSemaphore(NativeSemaphore& semaphore, ptrdiff_t update)
+{
+    for (auto i = 0; i < update; i++)
+    {
+        k_sem_give(&semaphore);
+    }
+}
+
+inline bool
+ReleaseSemaphoreFromIsr(NativeSemaphore& semaphore, ptrdiff_t update)
+{
+    ReleaseSemaphore(semaphore, update);
+
+    // Zephyr reschedules on interrupt exit by itself
+    return false;
+}
+
+inline void
+AcquireSemaphore(NativeSemaphore& semaphore)
+{
+    k_sem_take(&semaphore, K_FOREVER);
+}
+
+inline bool
+TryAcquireSemaphore(NativeSemaphore& semaphore)
+{
+    return k_sem_take(&semaphore, K_NO_WAIT) == 0;
+}
+
+inline bool
+TryAcquireSemaphoreFor(NativeSemaphore& semaphore, milliseconds time)
+{
+    return k_sem_take(&semaphore, K_MSEC(time.count())) == 0;
+}
 
 
 template <typename T>

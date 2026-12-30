@@ -19,7 +19,6 @@ add_subdirectory(mock_https_client)
 add_subdirectory(unittest_messages)
 
 add_library(os_implementation_unittest EXCLUDE_FROM_ALL
-  os/mutex_unittest.cc
   os/os_implementation.cc
   os/shared_ptr_unittest.cc
 )
@@ -43,7 +42,6 @@ PUBLIC
 )
 
 add_library(os_unittest EXCLUDE_FROM_ALL
-    os/semaphore_unittest.cc
     # Maybe move to it's own library...
     mock_time.cc
 )
