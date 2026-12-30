@@ -44,7 +44,7 @@ protected:
             return std::optional<milliseconds>();
         })
     {
-        return m_timer_manager.StartTimer(timeout, on_timeout);
+        return m_timer_manager.StartTimer(timeout, std::move(on_timeout));
     }
 
     /**
@@ -73,8 +73,5 @@ private:
     // Set when attached, but notifications can come from other threads before that
     std::atomic<JobPoolThread*> m_job_pool_thread {nullptr};
     uint8_t m_thread_id {255};
-
-    std::atomic<bool> m_awake {false};
-
     bool m_detached {false};
 };

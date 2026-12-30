@@ -742,6 +742,7 @@ private:
         (qw.template Set<T>(AS::DefaultValue<T>()), ...);
     }
 
+    // Called with the lock held, so the pointer can't be replaced (no LoadShared needed)
     template <typename T>
     auto GetValue()
     {
@@ -751,11 +752,11 @@ private:
         }
         else
         {
-            return *AS::storage::LoadShared(m_global_state.GetRef<T>());
+            return *m_global_state.GetRef<T>();
         }
     }
 
-    // Called with the lock held. Compares without copying the current value
+    // Called with the lock held, as GetValue. Compares without copying the current value
     template <typename T>
     bool IsCurrentValue(const auto& value)
     {
@@ -765,7 +766,7 @@ private:
         }
         else
         {
-            return value == *AS::storage::LoadShared(m_global_state.GetRef<T>());
+            return value == *m_global_state.GetRef<T>();
         }
     }
 

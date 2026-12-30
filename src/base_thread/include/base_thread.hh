@@ -76,7 +76,7 @@ protected:
             return std::optional<milliseconds>();
         })
     {
-        return m_timer_manager.StartTimer(timeout, on_timeout);
+        return m_timer_manager.StartTimer(timeout, std::move(on_timeout));
     }
 
     /**
@@ -107,8 +107,6 @@ protected:
     }
 
 private:
-    struct Impl;
-
     // Accessible for unit tests
     std::optional<milliseconds> RunLoop()
     {
@@ -138,7 +136,6 @@ private:
     }
 
     binary_semaphore m_semaphore {1};
-    Impl* m_impl {nullptr}; // Raw pointer to allow forward declaration
     TimerManager m_timer_manager;
 };
 
