@@ -12,11 +12,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <etl/vector.h>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 constexpr auto kMaxSubscribersPerMessage = 8;
@@ -145,11 +145,56 @@ class Mailbox
 public:
     friend class PostOffice<Messages>;
 
+    // A handler of messages of type T, from Drainer::On()
+    template <typename T, typename Handler>
+    class MessageHandler
+    {
+    public:
+        static constexpr uint8_t kIndex = detail::IndexOfImpl<T, Messages>::Get();
+
+        explicit MessageHandler(Handler handler)
+            : m_handler(std::move(handler))
+        {
+        }
+
+        void operator()(const detail::RawEnvelope& raw)
+        {
+            if constexpr (kTakesNothing)
+            {
+                m_handler();
+            }
+            else if constexpr (kTakesShared)
+            {
+                m_handler(raw.Shared<T>());
+            }
+            else
+            {
+                m_handler(raw.Get<T>());
+            }
+        }
+
+    private:
+        static constexpr auto kTakesNothing = std::is_invocable_v<Handler>;
+        static constexpr auto kTakesShared = std::is_invocable_v<Handler, os::shared_ptr<const T>>;
+        // Short-circuit, so that a generic handler isn't instantiated with const T&
+        static_assert(std::disjunction_v<std::bool_constant<kTakesNothing || kTakesShared>,
+                                         std::is_invocable<Handler, const T&>>,
+                      "The handler must take the message, or nothing");
+
+        Handler m_handler;
+    };
+
+    /**
+     * Holds the handlers (MessageHandler) by value, so there's no allocation or type erasure. Each
+     * On() moves them to a new Drainer, and the last one handles the messages on destruction.
+     */
+    template <typename... Handlers>
     class Drainer
     {
     public:
-        explicit Drainer(Mailbox& mailbox)
-            : m_mailbox(mailbox)
+        explicit Drainer(Mailbox& mailbox, std::tuple<Handlers...> handlers = {})
+            : m_mailbox(&mailbox)
+            , m_handlers(std::move(handlers))
         {
         }
 
@@ -158,14 +203,17 @@ public:
 
         ~Drainer()
         {
-            auto& impl = *m_mailbox.m_impl;
+            if (m_mailbox == nullptr)
+            {
+                // Replaced by the one returned from On()
+                return;
+            }
+            auto& impl = *m_mailbox->m_impl;
 
             for (const auto& raw : impl.RetrieveAll())
             {
-                if (auto& handler = m_handlers[raw.Index()])
-                {
-                    handler(raw);
-                }
+                std::apply([&raw](auto&... handlers) { (HandleIfMatching(handlers, raw), ...); },
+                           m_handlers);
             }
             impl.Recycle();
         }
@@ -173,43 +221,40 @@ public:
         /**
          * @brief Handle messages of type T.
          *
+         * Must be chained, i.e., Collect().On<A>(...).On<B>(...), with one handler per type.
+         *
          * @param handler taking const T&, os::shared_ptr<const T> or nothing. A generic (auto)
          * handler gets the shared_ptr, which is allocated for small trivially copyable
          * messages: prefer const T& for these.
          */
         template <typename T>
-        Drainer& On(auto handler)
+        auto On(auto handler) &&
         {
-            using Handler = decltype(handler);
-            constexpr auto kTakesNothing = std::is_invocable_v<Handler>;
-            constexpr auto kTakesShared = std::is_invocable_v<Handler, os::shared_ptr<const T>>;
-            // Short-circuit, so that a generic handler isn't instantiated with const T&
-            static_assert(std::disjunction_v<std::bool_constant<kTakesNothing || kTakesShared>,
-                                             std::is_invocable<Handler, const T&>>,
-                          "The handler must take the message, or nothing");
+            using NewHandler = MessageHandler<T, decltype(handler)>;
 
-            m_handlers[detail::IndexOfImpl<T, Messages>::Get()] =
-                [h = std::move(handler)](const detail::RawEnvelope& raw) {
-                    if constexpr (kTakesNothing)
-                    {
-                        h();
-                    }
-                    else if constexpr (kTakesShared)
-                    {
-                        h(raw.Shared<T>());
-                    }
-                    else
-                    {
-                        h(raw.Get<T>());
-                    }
-                };
-            return *this;
+            static_assert(((Handlers::kIndex != NewHandler::kIndex) && ...),
+                          "The message already has a handler");
+
+            auto& mailbox = *std::exchange(m_mailbox, nullptr);
+
+            return Drainer<Handlers..., NewHandler>(
+                mailbox,
+                std::tuple_cat(std::move(m_handlers),
+                               std::tuple<NewHandler>(NewHandler(std::move(handler)))));
         }
 
     private:
-        Mailbox& m_mailbox;
-        std::array<std::function<void(const detail::RawEnvelope&)>, std::tuple_size_v<Messages>>
-            m_handlers;
+        static void HandleIfMatching(auto& handler, const detail::RawEnvelope& raw)
+        {
+            if (raw.Index() == handler.kIndex)
+            {
+                handler(raw);
+            }
+        }
+
+        // Null after On()
+        Mailbox* m_mailbox;
+        std::tuple<Handlers...> m_handlers;
     };
 
 
@@ -225,14 +270,14 @@ public:
     Mailbox(Mailbox&&) = delete;
     Mailbox& operator=(Mailbox&&) = delete;
 
-    // Handles all queued messages, in order, when the returned Drainer goes out of scope.
-    // Messages without a handler are dropped. Messages sent while the handlers run are
+    // Handles all queued messages, in order, at the end of the statement with the chained On()
+    // calls. Messages without a handler are dropped. Messages sent while the handlers run are
     // left for the next Collect() (the notifier is triggered for them).
     //
     // Not reentrant: a handler must not Collect() from its own mailbox.
-    Drainer Collect()
+    Drainer<> Collect()
     {
-        return Drainer(*this);
+        return Drainer<>(*this);
     } // guaranteed copy elision, no move needed
 
 private:

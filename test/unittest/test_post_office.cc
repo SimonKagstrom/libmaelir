@@ -195,6 +195,21 @@ TEST_CASE_FIXTURE(Fixture, "multiple messages are handled in order")
             }
         }
     }
+
+    WHEN("messages are collected without any handlers")
+    {
+        post_office.Send<MSG::gregor>({"id=15", "name"});
+        post_office.Send<MSG::samsa>();
+
+        all_listener->m_mailbox->Collect();
+
+        THEN("all are dropped")
+        {
+            FORBID_CALL(*this, Samsa());
+            FORBID_CALL(*this, Gregor(trompeloeil::_, trompeloeil::_));
+            Collect(*all_listener->m_mailbox);
+        }
+    }
 }
 
 TEST_CASE_FIXTURE(Fixture, "messages sent while handling are left for the next collect")
