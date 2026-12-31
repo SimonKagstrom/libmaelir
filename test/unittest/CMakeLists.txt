@@ -52,6 +52,10 @@ generate_state_machine(lamp_state_machine_base lamp_state_machine.md)
 if(NOT TARGET nvm_host)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../ports/qt/nvm_host nvm_host)
 endif()
+# Same here
+if(NOT TARGET ota_updater_host)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../ports/qt/ota_updater_host ota_updater_host)
+endif()
 
 add_executable(unittest_libmaelir
     main.cc
@@ -82,6 +86,7 @@ add_executable(unittest_libmaelir
     test_nvm_key_name.cc
     test_opportunistic_scheduler.cc
     test_ota_updater.cc
+    test_ota_updater_host.cc
     test_painter.cc
     test_power_lock.cc
     test_pwm_display_brightness.cc
@@ -122,6 +127,7 @@ target_link_libraries(unittest_libmaelir
     os_unittest
     ota_application_state
     ota_updater
+    ota_updater_host
     painter
     post_office
     pwm_display_brightness

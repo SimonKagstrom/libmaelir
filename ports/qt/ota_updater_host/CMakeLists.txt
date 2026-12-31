@@ -9,5 +9,6 @@ PUBLIC
 
 target_link_libraries(ota_updater_host
 PUBLIC
+    base_thread
     libmaelir_interface
 )

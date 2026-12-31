@@ -68,7 +68,7 @@ std::string
 OtaUpdaterMcumgrZephyr::GetInstructions()
 {
     return "Connect to " + m_ble_server.GetDeviceName() + "\n" + m_ble_server.GetAddress() +
-           "\nwith nRF Connect Device Manager and send the new firmware";
+           "\nwith nRF Connect Device Manager and send firmware";
 }
 
 void
