@@ -1,0 +1,9 @@
+parameters:
+  disk_volume:
+    # The filesystem volume (e.g., the SD card) is mounted, see DiskVolumeHandler
+    mounted:
+      type: bool
+
+application_state:
+  disk_volume:
+    mounted: false

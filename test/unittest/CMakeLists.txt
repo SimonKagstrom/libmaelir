@@ -74,6 +74,7 @@ add_executable(unittest_libmaelir
     test_calendar.cc
     test_clock_handler.cc
     test_cohen_sutherland.cc
+    test_disk_volume_handler.cc
     test_distance_string.cc
     test_filesystem.cc
     test_geographic_brightness_controller.cc
@@ -109,6 +110,7 @@ target_link_libraries(unittest_libmaelir
     ble_connection
     clock_handler
     cohen_sutherland
+    disk_volume_handler
     doctest::doctest
     gadget_bridge
     geographic_brightness_controller

@@ -1,5 +1,20 @@
 #include "touch_esp32.hh"
 
+#include <esp_log.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+namespace
+{
+
+constexpr auto kTag = "touch";
+
+// About a second in all, for a slow cold start
+constexpr auto kInitAttempts = 5;
+constexpr auto kInitRetryDelayMs = 200;
+
+} // namespace
+
 TouchEsp32::TouchEsp32(const i2c_master_bus_config_t& i2c_mst_config,
                        gpio_num_t interrupt_pin,
                        hal::DisplayExtents extents)
@@ -53,9 +68,49 @@ TouchEsp32::TouchEsp32(const i2c_master_bus_config_t& i2c_mst_config,
         .user_data = this,
         .driver_data = &tp_gt911_config,
     };
-    esp_lcd_panel_io_handle_t tp_io_handle = nullptr;
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_handle, &io_config, &tp_io_handle));
-    ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, &m_tp));
+    // Without a reset pin, the GT911 selects its address from the INT level at power-on: 0x5D when
+    // low, 0x14 when high. So try both. It can also be slow to start on a cold start, so retry
+    // for a while. If it still doesn't respond (e.g., a loose connection), run without touch
+    // instead of a boot loop
+    auto err = ESP_FAIL;
+    for (auto attempt = 0; attempt < kInitAttempts && err != ESP_OK; attempt++)
+    {
+        if (attempt > 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(kInitRetryDelayMs));
+        }
+
+        for (auto address :
+             {ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS, ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP})
+        {
+            io_config.dev_addr = address;
+            tp_gt911_config.dev_addr = static_cast<uint8_t>(address);
+
+            esp_lcd_panel_io_handle_t tp_io_handle = nullptr;
+            err = esp_lcd_new_panel_io_i2c(i2c_handle, &io_config, &tp_io_handle);
+            if (err != ESP_OK)
+            {
+                break;
+            }
+
+            err = esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, &m_tp);
+            if (err == ESP_OK)
+            {
+                ESP_LOGI(kTag,
+                         "GT911 touch controller at 0x%02x, attempt %d",
+                         static_cast<unsigned>(address),
+                         attempt + 1);
+                break;
+            }
+            esp_lcd_panel_io_del(tp_io_handle);
+        }
+    }
+
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(kTag, "No touch controller, continuing without touch: %s", esp_err_to_name(err));
+        m_tp = nullptr;
+    }
 }
 
 ListenerCookie
@@ -64,6 +119,11 @@ TouchEsp32::AttachIrqListener(std::function<void()> on_state_changed)
     if (m_interrupt_pin == GPIO_NUM_NC)
     {
         return {};
+    }
+    if (!m_tp)
+    {
+        // No touch controller, so the IRQ never comes. Not empty, so that it's not polled
+        return ListenerCookie([]() {});
     }
 
     m_on_state_changed_callback = std::move(on_state_changed);
@@ -75,7 +135,7 @@ TouchEsp32::GetActiveTouchData()
 {
     m_touch_data_buffer.clear();
 
-    if (esp_lcd_touch_read_data(m_tp) != ESP_OK)
+    if (!m_tp || esp_lcd_touch_read_data(m_tp) != ESP_OK)
     {
         return m_touch_data_buffer;
     }

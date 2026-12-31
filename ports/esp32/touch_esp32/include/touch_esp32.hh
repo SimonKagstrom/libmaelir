@@ -25,7 +25,8 @@ private:
 
     const gpio_num_t m_interrupt_pin;
     const hal::DisplayExtents m_extents;
-    esp_lcd_touch_handle_t m_tp;
+    // Null if the touch controller didn't respond
+    esp_lcd_touch_handle_t m_tp {nullptr};
     std::function<void()> m_on_state_changed_callback {[]() {}};
     etl::vector<hal::ITouch::Data, 10> m_touch_data_buffer;
     bool m_was_pressed {false};
