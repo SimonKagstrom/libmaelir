@@ -14,7 +14,7 @@ class OtaUpdaterHost : public hal::IOtaUpdater, public os::BaseThread
 {
 public:
     /// The time for each percent of the upload
-    static constexpr milliseconds kPercentInterval = 50ms;
+    static constexpr milliseconds kPercentInterval = 150ms;
 
     /**
      * @param updated true if the application should appear as newly updated
