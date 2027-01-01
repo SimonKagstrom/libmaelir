@@ -48,5 +48,26 @@ struct Weather
     uint8_t rain_probability; ///< %
     uint8_t uv_index;         ///< 0-15
 
+    /**
+     * @brief If the time is outside sunrise to sunset, or false if they are unknown. Only the time
+     * of day matters, since they might be from an earlier day
+     *
+     * @param utc the time, e.g., AS::clock
+     */
+    constexpr bool IsNight(uint32_t utc) const
+    {
+        constexpr uint32_t kSecondsPerDay = 24 * 60 * 60;
+
+        if (sunrise == 0 || sunset <= sunrise)
+        {
+            return false;
+        }
+
+        const auto since_sunrise =
+            (utc % kSecondsPerDay + kSecondsPerDay - sunrise % kSecondsPerDay) % kSecondsPerDay;
+
+        return since_sunrise >= sunset - sunrise;
+    }
+
     bool operator==(const Weather& other) const = default;
 };

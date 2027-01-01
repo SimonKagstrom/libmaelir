@@ -100,6 +100,7 @@ add_executable(unittest_libmaelir
     test_timer_manager.cc
     test_track_file.cc
     test_post_office.cc
+    test_weather.cc
 )
 
 target_link_libraries(unittest_libmaelir
