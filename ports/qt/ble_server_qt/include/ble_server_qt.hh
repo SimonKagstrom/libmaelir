@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hal/i_ble.hh"
 #include "hal/i_ble_server.hh"
 
 #include <QByteArray>
@@ -16,11 +17,11 @@
 /**
  * A BLE peripheral using Qt Bluetooth.
  *
- * The Qt objects live in the GUI thread, while the IBleServer interface is used from the
- * BLE handler thread. Incoming data is therefore queued, the BLE handler thread notified, and
+ * The Qt objects live in the GUI thread, while the IBle and IBleServer interfaces are used from
+ * the BLE handler thread. Incoming data is therefore queued, the BLE handler thread notified, and
  * the data delivered in PollEvents().
  */
-class BleServerQt : public QObject, public hal::IBleServer
+class BleServerQt : public QObject, public hal::IBle, public hal::IBleServer
 {
 public:
     explicit BleServerQt(QString device_name);

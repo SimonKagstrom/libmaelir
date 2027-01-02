@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hal/i_ble.hh"
 #include "hal/i_ble_server.hh"
 #include "test.hh"
 
@@ -7,7 +8,7 @@
 #include <string>
 
 /// A BLE server, where the tests inject data and connection changes
-class BleServerStub : public hal::IBleServer
+class BleServerStub : public hal::IBle, public hal::IBleServer
 {
 public:
     void Inject(auto uuid, const std::string& data)

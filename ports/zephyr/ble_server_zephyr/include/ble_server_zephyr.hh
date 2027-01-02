@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hal/i_ble.hh"
 #include "hal/i_ble_server.hh"
 #include "mutex.hh"
 
@@ -15,14 +16,14 @@
  *
  * The service is registered at runtime (CONFIG_BT_GATT_DYNAMIC_DB), so all characteristics must
  * be added before Start(). The Zephyr callbacks run in the Bluetooth host threads, so they queue
- * events and notify, and the IBleServer callbacks are then called from PollEvents().
+ * events and notify, and the IBle and IBleServer callbacks are then called from PollEvents().
  *
  * The peer which subscribes to a notify characteristic is the one which is reported and notified.
  * Another can be allowed as well, e.g., to use mcumgr's service for an update.
  *
  * Only one instance is supported, since the Zephyr connection callbacks have no context.
  */
-class BleServerZephyr : public hal::IBleServer
+class BleServerZephyr : public hal::IBle, public hal::IBleServer
 {
 public:
     /// @param device_name the advertised name, and the GAP device name
