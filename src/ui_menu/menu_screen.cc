@@ -6,6 +6,11 @@
 namespace
 {
 
+// Large enough to hit on a touch screen
+constexpr auto kBackButtonWidth = 88;
+constexpr auto kBackButtonHeight = 52;
+constexpr auto kBackButtonExtraClickArea = 10;
+
 // A plain container, without the theme styles
 lv_obj_t*
 CreateContainer(lv_obj_t* parent)
@@ -58,7 +63,10 @@ MenuScreen::MenuScreen(os::TimerManager& timer_manager,
     lv_style_set_pad_column(&m_style_row, 10);
 
     lv_style_init(&m_style_header_button);
-    lv_style_set_pad_all(&m_style_header_button, 4);
+    lv_style_set_bg_opa(&m_style_header_button, LV_OPA_COVER);
+    lv_style_set_bg_color(&m_style_header_button, lv_palette_darken(LV_PALETTE_GREY, 2));
+    lv_style_set_text_color(&m_style_header_button, lv_color_white());
+    lv_style_set_radius(&m_style_header_button, 10);
 
     lv_style_init(&m_style_separator);
     lv_style_set_bg_opa(&m_style_separator, LV_OPA_COVER);
@@ -100,7 +108,8 @@ MenuScreen::MenuScreen(os::TimerManager& timer_manager,
     lv_obj_set_size(header, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(header, 10, LV_PART_MAIN);
+    // No left padding, to align the back button with the (highlighted) rows
+    lv_obj_set_style_pad_right(header, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(header, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_column(header, 10, LV_PART_MAIN);
 
@@ -109,8 +118,14 @@ MenuScreen::MenuScreen(os::TimerManager& timer_manager,
     lv_obj_remove_style_all(m_back_button);
     lv_obj_add_style(m_back_button, &m_style_header_button, 0);
     lv_obj_add_style(m_back_button, &m_style_selected, LV_STATE_FOCUSED);
+    lv_obj_set_style_bg_color(m_back_button,
+                              lv_color_darken(lv_theme_get_color_primary(nullptr), LV_OPA_30),
+                              LV_STATE_PRESSED);
+    lv_obj_set_size(m_back_button, kBackButtonWidth, kBackButtonHeight);
+    lv_obj_set_ext_click_area(m_back_button, kBackButtonExtraClickArea);
     auto back_label = lv_label_create(m_back_button);
     lv_label_set_text(back_label, LV_SYMBOL_LEFT);
+    lv_obj_center(back_label);
     LvEventListener::Create(m_back_button, LV_EVENT_CLICKED, [this](lv_event_t*) { Back(); });
 
     m_title_label = lv_label_create(header);
